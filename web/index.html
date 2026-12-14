@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0f1419">
+<title>kernel-lab</title>
+<style>
+  :root { --bg:#0f1419; --panel:#161c24; --line:#273140; --fg:#d7dde5; --dim:#8794a6;
+          --acc:#3b82f6; --ok:#34d399; --bad:#f87171; --warn:#fbbf24; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; margin:0; background:var(--bg); color:var(--fg);
+               font:16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display:flex; flex-direction:column; height:100dvh; overflow:hidden; }
+  button, select { font:inherit; color:var(--fg); background:var(--panel); border:1px solid var(--line);
+                   border-radius:10px; min-height:44px; padding:0 14px; }
+  button:active { filter:brightness(1.3); }
+  button:disabled { opacity:.4; }
+
+  header { display:flex; gap:8px; align-items:center; padding:8px 10px; padding-top:max(8px, env(safe-area-inset-top));
+           border-bottom:1px solid var(--line); }
+  header select { flex:1; min-width:0; }
+  #status { font-size:13px; padding:4px 10px; border-radius:99px; background:var(--panel);
+            border:1px solid var(--line); white-space:nowrap; color:var(--dim); }
+  #status.run { color:var(--warn); } #status.ok { color:var(--ok); } #status.bad { color:var(--bad); }
+
+  nav { display:flex; border-bottom:1px solid var(--line); }
+  nav button { flex:1; border:0; border-radius:0; background:none; border-bottom:3px solid transparent; color:var(--dim); }
+  body[data-tab="edit"] nav [data-t="edit"], body[data-tab="out"] nav [data-t="out"] { color:var(--fg); border-bottom-color:var(--acc); }
+
+  main { flex:1; min-height:0; display:flex; }
+  .panel { flex:1; min-width:0; min-height:0; display:none; flex-direction:column; }
+  body[data-tab="edit"] #pEdit, body[data-tab="out"] #pOut { display:flex; }
+
+  #code { flex:1; width:100%; resize:none; border:0; outline:0; background:var(--bg); color:var(--fg);
+          padding:12px; font:16px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+          tab-size:4; white-space:pre; overflow:auto; }
+  #keys { display:flex; gap:6px; overflow-x:auto; padding:6px 8px; border-top:1px solid var(--line); background:var(--panel); }
+  #keys button { min-width:44px; padding:0 10px; font-family:ui-monospace, Menlo, Consolas, monospace; flex:none; }
+
+  #out { flex:1; margin:0; overflow:auto; padding:10px 12px; background:#0a0e13;
+         font:13px/1.35 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  #out div { white-space:pre-wrap; word-break:break-word; }
+  #out .k { color:var(--acc); } #out .hl { color:var(--ok); font-weight:600; }
+  #out .bad { color:var(--bad); } #out .ok { color:var(--ok); font-weight:600; } #out .dim { color:var(--dim); }
+
+  footer { display:flex; gap:8px; padding:8px 10px; padding-bottom:max(8px, env(safe-area-inset-bottom));
+           border-top:1px solid var(--line); background:var(--bg); }
+  #run { flex:1; min-height:52px; font-weight:700; font-size:18px; background:var(--acc); border-color:var(--acc); color:#fff; }
+  #stop { min-height:52px; }
+
+  @media (min-width:900px) {
+    nav { display:none; }
+    .panel { display:flex !important; }
+    #pEdit { border-right:1px solid var(--line); }
+  }
+  dialog { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:14px; padding:18px; width:min(92vw, 420px); }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+  dialog input { width:100%; min-height:44px; font-size:16px; padding:0 10px; margin:10px 0; border-radius:10px;
+                 border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  dialog p { margin:0; color:var(--dim); font-size:14px; }
+</style>
+</head>
+<body data-tab="edit">
+<header>
+  <select id="files" aria-label="Datei"></select>
+  <button id="new" title="Neues Modul">＋</button>
+  <button id="save" title="Speichern">💾</button>
+  <span id="status">bereit</span>
+</header>
+<nav>
+  <button data-t="edit">Editor</button>
+  <button data-t="out">Ausgabe</button>
+</nav>
+<main>
+  <section class="panel" id="pEdit">
+    <textarea id="code" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off"
+              aria-label="Quelltext"></textarea>
+    <div id="keys"></div>
+  </section>
+  <section class="panel" id="pOut">
+    <pre id="out" aria-live="polite"></pre>
+  </section>
+</main>
+<footer>
+  <button id="run">▶ Ausführen</button>
+  <button id="stop" disabled>■ Stopp</button>
+</footer>
+
+<dialog id="tokDlg">
+  <form method="dialog">
+    <p>Zugangs-Token eingeben (steht im Terminal bei <code>make web</code>):</p>
+    <input id="tokIn" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button id="tokOk" value="ok" style="width:100%">OK</button>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+let token = localStorage.getItem("klab_token") || "";
+const m = location.hash.match(/token=([^&]+)/);
+if (m) { token = decodeURIComponent(m[1]); localStorage.setItem("klab_token", token); history.replaceState(null, "", location.pathname); }
+
+let name = "", saved = "", polling = false, since = 0;
+
+function setStatus(text, cls) { const s = $("#status"); s.textContent = text; s.className = cls || ""; }
+function tab(t) { document.body.dataset.tab = t; }
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => tab(b.dataset.t));
+
+function askToken() {
+  return new Promise(res => {
+    const d = $("#tokDlg");
+    d.onclose = () => { token = $("#tokIn").value.trim(); localStorage.setItem("klab_token", token); res(); };
+    if (!d.open) d.showModal();
+  });
+}
+
+async function api(path, body) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await fetch(path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "X-Token": token, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (r.status === 401) { await askToken(); continue; }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+    return j;
+  }
+  throw new Error("Nicht autorisiert");
+}
+
+// ---------- Ausgabe ----------
+function addLine(t) {
+  const out = $("#out");
+  const atEnd = out.scrollHeight - out.scrollTop - out.clientHeight < 60;
+  const d = document.createElement("div");
+  d.textContent = t;
+  if (/^KLAB/.test(t)) d.className = "k";
+  else if (name && t.indexOf(name + ":") >= 0 && !/^==/.test(t)) d.className = "hl";
+  else if (/^FEHLER|Kernel panic|error:|Oops|BUG:/.test(t)) d.className = "bad";
+  else if (/^== OK/.test(t)) d.className = "ok";
+  else if (/^==/.test(t)) d.className = "dim";
+  out.appendChild(d);
+  if (atEnd) out.scrollTop = out.scrollHeight;
+}
+
+// ---------- Dateien ----------
+async function refreshList(select) {
+  const { files } = await api("/api/files");
+  const sel = $("#files");
+  sel.innerHTML = "";
+  files.forEach(f => sel.add(new Option(f + ".c", f)));
+  if (select && files.includes(select)) sel.value = select;
+}
+
+async function openFile(n) {
+  const j = await api("/api/file?name=" + encodeURIComponent(n));
+  name = n; saved = j.code;
+  $("#code").value = j.code;
+  $("#files").value = n;
+  localStorage.setItem("klab_last", n);
+}
+
+async function saveCurrent() {
+  if (!name) return;
+  const code = $("#code").value;
+  if (code === saved) return;
+  await api("/api/save", { name, code });
+  saved = code;
+}
+
+$("#files").onchange = async e => {
+  const target = e.target.value;
+  try { await saveCurrent(); await openFile(target); tab("edit"); }
+  catch (err) { setStatus(err.message, "bad"); e.target.value = name; }
+};
+
+$("#save").onclick = async () => {
+  try { await saveCurrent(); setStatus("gespeichert", "ok"); }
+  catch (err) { setStatus(err.message, "bad"); }
+};
+
+const TEMPLATE = n => `#include <linux/init.h>
+#include <linux/module.h>
+#include <linux/kernel.h>
+
+static int __init ${n}_init(void)
+{
+\tpr_info("${n}: geladen\\n");
+\treturn 0;
+}
+
+static void __exit ${n}_exit(void)
+{
+\tpr_info("${n}: entladen\\n");
+}
+
+module_init(${n}_init);
+module_exit(${n}_exit);
+
+MODULE_LICENSE("GPL");
+`;
+
+$("#new").onclick = async () => {
+  const n = (prompt("Name des neuen Moduls (Buchstaben, Ziffern, _):") || "").trim();
+  if (!n) return;
+  if (!NAME_RE.test(n)) { alert("Ungültiger Name."); return; }
+  try {
+    await saveCurrent();
+    const existing = (await api("/api/files")).files;
+    if (!existing.includes(n)) await api("/api/save", { name: n, code: TEMPLATE(n) });
+    await refreshList(n); await openFile(n); tab("edit");
+  } catch (err) { setStatus(err.message, "bad"); }
+};
+
+// ---------- Ausführen ----------
+function setRunning(on) { $("#run").disabled = on; $("#stop").disabled = !on; }
+
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    for (;;) {
+      const j = await api("/api/job?since=" + since);
+      j.lines.forEach(addLine);
+      since = j.next;
+      if (!j.running) {
+        setRunning(false);
+        if (j.exit === 0) setStatus("✓ OK", "ok"); else if (j.exit !== null) setStatus("✗ Fehler (" + j.exit + ")", "bad");
+        break;
+      }
+      setStatus("läuft …", "run");
+      await new Promise(r => setTimeout(r, 600));
+    }
+  } catch (err) { setStatus(err.message, "bad"); setRunning(false); }
+  polling = false;
+}
+
+$("#run").onclick = async () => {
+  if (!name) return;
+  setRunning(true);
+  try {
+    $("#out").textContent = ""; since = 0;
+    await api("/api/run", { name, code: $("#code").value });
+    saved = $("#code").value;
+    setStatus("läuft …", "run");
+    tab("out");
+    poll();
+  } catch (err) { setStatus(err.message, "bad"); setRunning(false); addLine("FEHLER: " + err.message); tab("out"); }
+};
+
+$("#stop").onclick = () => api("/api/stop", {}).catch(e => setStatus(e.message, "bad"));
+
+// ---------- Sonderzeichen-Leiste ----------
+const KEYS = ["⇥", "{", "}", "(", ")", "[", "]", ";", "*", "&", "->", "\"", "<", ">", "=", "!", "_", "#", "\\n"];
+KEYS.forEach(k => {
+  const b = document.createElement("button");
+  b.textContent = k === "\\n" ? "\\n" : k;
+  b.type = "button";
+  b.addEventListener("pointerdown", e => e.preventDefault());   // Tastatur bleibt offen
+  b.addEventListener("click", () => {
+    const ta = $("#code"), s = k === "⇥" ? "\t" : k;
+    ta.setRangeText(s, ta.selectionStart, ta.selectionEnd, "end");
+    ta.focus();
+  });
+  $("#keys").appendChild(b);
+});
+$("#code").addEventListener("keydown", e => {          // Tab-Taste (Hardware-Tastatur)
+  if (e.key === "Tab") { e.preventDefault(); e.target.setRangeText("\t", e.target.selectionStart, e.target.selectionEnd, "end"); }
+});
+
+// ---------- Start ----------
+(async function init() {
+  try {
+    await api("/api/files");                              // löst ggf. Token-Abfrage aus
+    const last = localStorage.getItem("klab_last");
+    await refreshList(last);
+    const first = $("#files").value;
+    if (first) await openFile(first);
+    const j = await api("/api/job?since=0");              // laufenden Job wieder anzeigen
+    if (j.id) {
+      name = $("#files").value; j.lines.forEach(addLine); since = j.next;
+      if (j.running) { setRunning(true); poll(); }
+    }
+  } catch (err) { setStatus(err.message, "bad"); }
+})();
+</script>
+</body>
+</html>

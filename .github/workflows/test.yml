@@ -1,0 +1,44 @@
+name: test
+
+on:
+  push:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash   # mit -e und pipefail
+
+jobs:
+  vm:
+    # Native arm64-Runner: gleiche Architektur wie der Raspberry Pi.
+    # (Für private Repos können arm64-Runner kostenpflichtig sein.)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image bauen
+        run: make build
+
+      - name: Modul bauen und in der VM laden (make run)
+        run: |
+          make run 2>&1 | tee vm.log
+          grep -F "hello: Hallo aus dem Kernel!" vm.log
+          grep -F "hello: Tschuess aus dem Kernel!" vm.log
+
+      - name: Weboberfläche testen (make web + API)
+        run: |
+          make web PORT=8080 > web.log 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -sf -o /dev/null http://127.0.0.1:8080/ && break
+            sleep 1
+          done
+          tests/web_smoke.sh http://127.0.0.1:8080 "$(cat .klab-token)"
+
+      - name: Logs ansehen (bei Fehler)
+        if: failure()
+        run: tail -n 100 vm.log web.log web_smoke.log || true
+
+      - name: Server stoppen
+        if: always()
+        run: docker ps -q --filter ancestor=kernel-lab | xargs -r docker stop
