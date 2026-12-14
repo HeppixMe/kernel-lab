@@ -21,6 +21,8 @@
   header { display:flex; gap:8px; align-items:center; padding:8px 10px; padding-top:max(8px, env(safe-area-inset-top));
            border-bottom:1px solid var(--line); }
   header select { flex:1; min-width:0; }
+  header button { padding:0 12px; min-width:44px; }
+  #pal { font-family:ui-monospace, Menlo, Consolas, monospace; font-weight:700; }
   #status { font-size:13px; padding:4px 10px; border-radius:99px; background:var(--panel);
             border:1px solid var(--line); white-space:nowrap; color:var(--dim); }
   #status.run { color:var(--warn); } #status.ok { color:var(--ok); } #status.bad { color:var(--bad); }
@@ -33,16 +35,39 @@
   .panel { flex:1; min-width:0; min-height:0; display:none; flex-direction:column; }
   body[data-tab="edit"] #pEdit, body[data-tab="out"] #pOut { display:flex; }
 
-  #code { flex:1; width:100%; resize:none; border:0; outline:0; background:var(--bg); color:var(--fg);
-          padding:12px; font:16px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-          tab-size:4; white-space:pre; overflow:auto; }
+  /* Tabs wie in VS Code */
+  #tabs { display:flex; align-items:stretch; background:#252526; border-bottom:1px solid #1b1b1b; }
+  #tabs > button { border:0; border-radius:0; background:#252526; min-height:38px; min-width:40px; padding:0 10px; color:#cccccc; flex:none; }
+  #tabList { display:flex; flex:1; min-width:0; overflow-x:auto; scrollbar-width:none; }
+  #tabList::-webkit-scrollbar { display:none; }
+  .tab { display:flex; align-items:center; gap:2px; flex:none; height:38px; padding:0 2px 0 12px; background:#2d2d2d; color:#9d9d9d;
+         border-right:1px solid #252526; border-top:2px solid transparent; font-size:14px; cursor:pointer; white-space:nowrap; }
+  .tab.active { background:#1e1e1e; color:#ffffff; border-top-color:#007acc; }
+  .tab.err .tname { color:#f48771; }
+  .tab .dot { display:none; font-size:11px; color:#cccccc; margin-left:2px; }
+  .tab.dirty .dot { display:inline; }
+  .tab .x { border:0; background:none; min-height:0; height:30px; width:30px; padding:0; margin-left:2px; border-radius:6px; font-size:18px; color:#9d9d9d; }
+  .tab.dirty .x { display:none; }
+  .tab.dirty:hover .x, .tab.dirty.active .x { display:inline-block; }
+  #tabList.single .x { display:none !important; }
+  #tabList.single .tab.dirty .dot { margin-right:10px; }
+  #tabList.single .tab { padding-right:12px; }
+
+  #code { flex:1; min-height:0; position:relative; overflow:hidden; background:#1e1e1e; }
+  #code .cm-editor { height:100%; }
+  #sbar { display:flex; justify-content:space-between; gap:10px; padding:3px 10px; font-size:12px; color:#cfd8e3;
+          background:#007acc; white-space:nowrap; overflow:hidden; }
+  #sbar.dirty { background:#6b4e16; }
+  #sbar span:last-child { overflow:hidden; text-overflow:ellipsis; }
   #keys { display:flex; gap:6px; overflow-x:auto; padding:6px 8px; border-top:1px solid var(--line); background:var(--panel); }
   #keys button { min-width:44px; padding:0 10px; font-family:ui-monospace, Menlo, Consolas, monospace; flex:none; }
+  #keys .sep { width:1px; background:var(--line); flex:none; margin:4px 2px; }
 
   #out { flex:1; margin:0; overflow:auto; padding:10px 12px; background:#0a0e13;
          font:13px/1.35 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
   #out div { white-space:pre-wrap; word-break:break-word; }
   #out .k { color:var(--acc); } #out .hl { color:var(--ok); font-weight:600; }
+  #out .link { text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
   #out .bad { color:var(--bad); } #out .ok { color:var(--ok); font-weight:600; } #out .dim { color:var(--dim); }
 
   footer { display:flex; gap:8px; padding:8px 10px; padding-bottom:max(8px, env(safe-area-inset-bottom));
@@ -55,18 +80,46 @@
     .panel { display:flex !important; }
     #pEdit { border-right:1px solid var(--line); }
   }
+
   dialog { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:14px; padding:18px; width:min(92vw, 420px); }
   dialog::backdrop { background:rgba(0,0,0,.6); }
-  dialog input { width:100%; min-height:44px; font-size:16px; padding:0 10px; margin:10px 0; border-radius:10px;
+  dialog input[type=password] { width:100%; min-height:44px; font-size:16px; padding:0 10px; margin:10px 0; border-radius:10px;
                  border:1px solid var(--line); background:var(--bg); color:var(--fg); }
   dialog p { margin:0; color:var(--dim); font-size:14px; }
+  dialog h3 { margin:0 0 8px; font-size:16px; }
+  .sheet { padding:10px; }
+  .sheet button, .sheet .row { width:100%; display:flex; align-items:center; justify-content:space-between; min-height:48px; margin:4px 0; text-align:left; }
+  .sheet .row { padding:0 14px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+  .sheet .row button { width:48px; min-height:36px; margin:0 0 0 6px; justify-content:center; padding:0; }
+  .sheet .row div { display:flex; align-items:center; }
+  .sheet input[type=checkbox] { width:24px; height:24px; min-height:0; margin:0; }
+  .sheet .danger { color:var(--bad); }
+  .sheet .files .row { padding:0 4px 0 0; }
+  .sheet .files .row > button:first-child { flex:1; width:auto; border:0; background:none; margin:0; justify-content:flex-start; }
+  .sheet .files .row.open > button:first-child { color:var(--acc); }
+
+  /* Befehlspalette */
+  #palette { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.55); display:flex; justify-content:center; align-items:flex-start;
+             padding:max(8px, env(safe-area-inset-top)) 8px 8px; }
+  #palette[hidden] { display:none; }
+  .pbox { width:min(100%, 600px); background:#252526; border:1px solid #454545; border-radius:10px; overflow:hidden;
+          box-shadow:0 10px 40px rgba(0,0,0,.6); margin-top:4vh; display:flex; flex-direction:column; max-height:calc(100dvh - 24px); }
+  #pin { width:100%; border:0; border-bottom:1px solid #3c3c3c; outline:0; background:#3c3c3c; color:#ddd; font:16px ui-monospace, Menlo, Consolas, monospace;
+         padding:12px 14px; min-height:48px; }
+  #plist { list-style:none; margin:0; padding:4px 0; overflow-y:auto; flex:1; min-height:0; }
+  #plist li { display:flex; justify-content:space-between; gap:12px; padding:10px 14px; color:#cccccc; cursor:pointer; font-size:15px; }
+  #plist li.sel { background:#04395e; color:#fff; }
+  #plist li b { color:#18a3ff; font-weight:700; }
+  #plist li .hint { color:#8a8f98; font-size:12px; white-space:nowrap; align-self:center; }
+  #plist li.empty { color:#8a8f98; cursor:default; }
+  #phelp { padding:6px 14px; font-size:12px; color:#8a8f98; border-top:1px solid #3c3c3c; }
 </style>
 </head>
 <body data-tab="edit">
 <header>
-  <select id="files" aria-label="Datei"></select>
-  <button id="new" title="Neues Modul">＋</button>
-  <button id="save" title="Speichern">💾</button>
+  <select id="mods" aria-label="Modul"></select>
+  <button id="pal" title="Befehlspalette (Strg+Umschalt+P)" aria-label="Befehlspalette">&gt;_</button>
+  <button id="menu" title="Menü" aria-label="Menü">⋯</button>
   <span id="status">bereit</span>
 </header>
 <nav>
@@ -75,8 +128,13 @@
 </nav>
 <main>
   <section class="panel" id="pEdit">
-    <textarea id="code" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off"
-              aria-label="Quelltext"></textarea>
+    <div id="tabs">
+      <button id="explorer" title="Dateien des Moduls" aria-label="Dateien">☰</button>
+      <div id="tabList" role="tablist"></div>
+      <button id="addFile" title="Neue Datei" aria-label="Neue Datei">＋</button>
+    </div>
+    <div id="code"></div>
+    <div id="sbar"><span id="pos">Ln 1, Spalte 1</span><span id="sinfo"></span></div>
     <div id="keys"></div>
   </section>
   <section class="panel" id="pOut">
@@ -88,6 +146,25 @@
   <button id="stop" disabled>■ Stopp</button>
 </footer>
 
+<dialog id="menuDlg" class="sheet">
+  <button id="mSave">💾&nbsp; Alle speichern</button>
+  <button id="mFind">🔍&nbsp; Suchen / Ersetzen</button>
+  <button id="mFiles">☰&nbsp; Dateien des Moduls …</button>
+  <div class="row"><span>Schriftgröße <b id="fsVal"></b></span><div><button id="fsDown" type="button">A−</button><button id="fsUp" type="button">A+</button></div></div>
+  <label class="row"><span>Zeilenumbruch</span><input id="wrapCb" type="checkbox"></label>
+  <label class="row"><span>Minimap</span><input id="mmCb" type="checkbox"></label>
+  <button id="mRename">✏️&nbsp; Modul umbenennen …</button>
+  <button id="mDelete" class="danger">🗑&nbsp; Modul löschen …</button>
+  <button id="mClose">Schließen</button>
+</dialog>
+
+<dialog id="fileDlg" class="sheet">
+  <h3 id="fileTitle">Dateien</h3>
+  <div class="files" id="fileList"></div>
+  <button id="fNew">＋&nbsp; Neue Datei …</button>
+  <button id="fClose">Schließen</button>
+</dialog>
+
 <dialog id="tokDlg">
   <form method="dialog">
     <p>Zugangs-Token eingeben (steht im Terminal bei <code>make web</code>):</p>
@@ -96,24 +173,53 @@
   </form>
 </dialog>
 
+<div id="palette" hidden>
+  <div class="pbox">
+    <input id="pin" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Befehlspalette">
+    <ul id="plist" role="listbox"></ul>
+    <div id="phelp">&gt; Befehle · ohne Zeichen: Dateien &amp; Module · :Zahl springt zu Zeile</div>
+  </div>
+</div>
+
+<script src="/vendor/editor.js"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
 const NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
-let token = localStorage.getItem("klab_token") || "";
-const m = location.hash.match(/token=([^&]+)/);
-if (m) { token = decodeURIComponent(m[1]); localStorage.setItem("klab_token", token); history.replaceState(null, "", location.pathname); }
+const FILE_RE = /^[A-Za-z0-9_][A-Za-z0-9_.\-]{0,58}\.(c|h)$/;
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* privater Modus o. ä. */ } },
+};
 
-let name = "", saved = "", polling = false, since = 0;
+let token = LS.get("klab_token", "");
+const hm = location.hash.match(/token=([^&]+)/);
+if (hm) { token = decodeURIComponent(hm[1]); LS.set("klab_token", token); history.replaceState(null, "", location.pathname); }
+
+// ------------------------------------------------------------ Zustand ---
+let modules = [];            // [{name, files}]
+let mod = "";                // aktuelles Modul
+let tabs = [];               // [{path, state, scroll, saved, dirty, el}]
+let active = -1;
+let fileDiags = {};          // Datei -> [{line, col, severity, message}]
+let since = 0, polling = false, saveTimer = null;
+let fontSize = Math.min(24, Math.max(11, parseInt(LS.get("klab_fs", "15"), 10) || 15));
+let wrap = LS.get("klab_wrap", null) === null ? innerWidth < 700 : LS.get("klab_wrap") === "1";
+let minimapOn = LS.get("klab_minimap", "1") === "1";
+let cur = { line: 1, col: 1, sel: 0, lines: 1 };
+
+const tab = () => tabs[active];
+const textOf = t => (t === tabs[active]) ? ed.getValue() : t.state.doc.toString();
+const isDirty = t => textOf(t) !== t.saved;
 
 function setStatus(text, cls) { const s = $("#status"); s.textContent = text; s.className = cls || ""; }
-function tab(t) { document.body.dataset.tab = t; }
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => tab(b.dataset.t));
+function showPanel(t) { document.body.dataset.tab = t; }
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => showPanel(b.dataset.t));
 
 function askToken() {
   return new Promise(res => {
     const d = $("#tokDlg");
-    d.onclose = () => { token = $("#tokIn").value.trim(); localStorage.setItem("klab_token", token); res(); };
+    d.onclose = () => { token = $("#tokIn").value.trim(); LS.set("klab_token", token); res(); };
     if (!d.open) d.showModal();
   });
 }
@@ -132,15 +238,286 @@ async function api(path, body) {
   }
   throw new Error("Nicht autorisiert");
 }
+const fail = err => { setStatus(err.message, "bad"); alert(err.message); };
 
-// ---------- Ausgabe ----------
+// ------------------------------------------------------------- Editor ---
+const ed = KEditor.create($("#code"), {
+  doc: "", fontSize, wrap, minimap: minimapOn,
+  onChange() {
+    const t = tab();
+    if (t) { t.dirty = ed.getValue() !== t.saved; markDirty(t); }
+    renderBar();
+    clearTimeout(saveTimer); saveTimer = setTimeout(() => saveAll().catch(() => {}), 2000);
+  },
+  onCursor(line, col, sel, lines) { cur = { line, col, sel, lines }; renderBar(); },
+  onSave() { saveAllUi(); },
+  onRun() { $("#run").click(); },
+});
+
+function renderBar() {
+  const t = tab();
+  $("#pos").textContent = `Ln ${cur.line}, Spalte ${cur.col}` + (cur.sel ? ` (${cur.sel} markiert)` : "");
+  $("#sinfo").textContent = (t ? mod + "/" + t.path + " · " : "") + cur.lines + " Zeilen · C · " +
+    (t && t.dirty ? "● ungespeichert" : "✓ gespeichert");
+  $("#sbar").classList.toggle("dirty", !!(t && t.dirty));
+}
+
+// --------------------------------------------------------------- Tabs ---
+const hasErr = p => (fileDiags[p] || []).some(d => d.severity === "error");
+
+function markDirty(t) { if (t.el) t.el.classList.toggle("dirty", !!t.dirty); }
+
+function renderTabs() {
+  const list = $("#tabList");
+  list.textContent = "";
+  list.classList.toggle("single", tabs.length <= 1);
+  tabs.forEach((t, i) => {
+    const el = document.createElement("div");
+    el.className = "tab" + (i === active ? " active" : "") + (hasErr(t.path) ? " err" : "") + (t.dirty ? " dirty" : "");
+    el.setAttribute("role", "tab");
+    el.innerHTML = '<span class="tname"></span><span class="dot">●</span><button class="x" type="button" aria-label="Tab schließen">×</button>';
+    el.querySelector(".tname").textContent = t.path;
+    el.onclick = e => { if (e.target.closest(".x")) closeTab(tabs.indexOf(t)); else activate(tabs.indexOf(t)); };
+    t.el = el;
+    list.appendChild(el);
+  });
+  const a = list.children[active];
+  if (a && a.scrollIntoView) a.scrollIntoView({ inline: "nearest", block: "nearest" });
+}
+
+function persistTabs() {
+  if (!mod) return;
+  LS.set("klab_tabs_" + mod, JSON.stringify({ open: tabs.map(t => t.path), active: tab() ? tab().path : null }));
+}
+
+function stash() { const t = tab(); if (t) { t.state = ed.getState(); t.scroll = ed.getScroll(); } }
+
+function activate(i, force) {
+  if (i === active && !force) return;
+  stash();
+  active = i;
+  const t = tabs[i];
+  if (!t) { ed.setState(ed.makeState("")); renderTabs(); renderBar(); return; }
+  ed.setState(t.state);
+  ed.setScroll(t.scroll[0], t.scroll[1]);
+  renderTabs(); renderBar(); persistTabs();
+}
+
+async function loadTab(path) {
+  const j = await api(`/api/file?module=${encodeURIComponent(mod)}&path=${encodeURIComponent(path)}`);
+  let state = ed.makeState(j.code);
+  if (fileDiags[path] && fileDiags[path].length) state = ed.withDiagnostics(state, fileDiags[path]);
+  const t = { path, state, scroll: [0, 0], saved: j.code, dirty: false, el: null };
+  tabs.push(t);
+  return t;
+}
+
+async function openFile(path) {
+  const i = tabs.findIndex(t => t.path === path);
+  try {
+    if (i >= 0) activate(i);
+    else { await loadTab(path); activate(tabs.length - 1); }
+    showPanel("edit");
+  } catch (err) { fail(err); }
+}
+
+async function closeTab(i) {
+  if (tabs.length <= 1 || !tabs[i]) return;
+  const t = tabs[i];
+  try { if (isDirty(t)) await saveTab(t); } catch (err) { fail(err); return; }
+  i = tabs.indexOf(t);
+  const wasActive = i === active;
+  if (wasActive) stash();
+  tabs.splice(i, 1);
+  if (wasActive) { active = -1; activate(Math.min(i, tabs.length - 1)); }
+  else { if (i < active) active--; renderTabs(); persistTabs(); }
+}
+
+// ----------------------------------------------------------- Speichern ---
+async function saveTab(t) {
+  if (t.saving) return;
+  const code = textOf(t);
+  if (code === t.saved) { t.dirty = false; return; }
+  t.saving = true;
+  try { await api("/api/save", { module: mod, path: t.path, code }); t.saved = code; t.dirty = isDirty(t); }
+  finally { t.saving = false; markDirty(t); renderBar(); }
+}
+async function saveAll() { clearTimeout(saveTimer); for (const t of tabs.slice()) if (isDirty(t)) await saveTab(t); }
+async function saveAllUi() {
+  try { await saveAll(); setStatus("gespeichert", "ok"); } catch (err) { setStatus(err.message, "bad"); }
+}
+
+// ------------------------------------------------------ Module / Dateien ---
+async function refreshModules() { modules = (await api("/api/modules")).modules; renderModuleSelect(); }
+
+function renderModuleSelect() {
+  const sel = $("#mods");
+  sel.innerHTML = "";
+  modules.forEach(m => sel.add(new Option(m.name, m.name)));
+  sel.add(new Option("＋ Neues Modul …", "__new__"));
+  sel.value = mod;
+}
+const curModule = () => modules.find(m => m.name === mod);
+
+async function openModule(name) {
+  try { await saveAll(); } catch (err) { fail(err); $("#mods").value = mod; return; }
+  mod = name; tabs = []; active = -1; fileDiags = {};
+  LS.set("klab_last_module", name);
+  $("#mods").value = name;
+  const m = curModule();
+  let stored = null;
+  try { stored = JSON.parse(LS.get("klab_tabs_" + name, "null")); } catch (e) { /* ignorieren */ }
+  let paths = ((stored && stored.open) || []).filter(p => m.files.includes(p));
+  if (!paths.length) {
+    const first = m.files.includes("main.c") ? "main.c" : (m.files.find(f => f.endsWith(".c")) || m.files[0]);
+    paths = first ? [first] : [];
+  }
+  try { for (const p of paths) await loadTab(p); } catch (err) { fail(err); }
+  const ai = Math.max(0, tabs.findIndex(t => stored && t.path === stored.active));
+  activate(tabs.length ? ai : -1, true);
+  if (!tabs.length) { ed.setState(ed.makeState("")); renderTabs(); renderBar(); }
+}
+
+function askName(msg, def) { return (prompt(msg, def || "") || "").trim(); }
+
+async function newModule() {
+  const n = askName("Name des neuen Moduls (Buchstaben, Ziffern, _):");
+  if (!n) { $("#mods").value = mod; return; }
+  if (!NAME_RE.test(n)) { alert("Ungültiger Name."); $("#mods").value = mod; return; }
+  try { await saveAll(); await api("/api/new_module", { name: n }); await refreshModules(); await openModule(n); showPanel("edit"); }
+  catch (err) { fail(err); $("#mods").value = mod; }
+}
+async function renameModule() {
+  if (!mod) return;
+  const n = askName("Neuer Name für Modul „" + mod + "“:", mod);
+  if (!n || n === mod) return;
+  if (!NAME_RE.test(n)) { alert("Ungültiger Name."); return; }
+  try {
+    await saveAll(); await api("/api/rename_module", { name: mod, new: n });
+    LS.set("klab_tabs_" + n, LS.get("klab_tabs_" + mod, "null"));
+    await refreshModules(); await openModule(n);
+  } catch (err) { fail(err); }
+}
+async function deleteModule() {
+  if (!mod || !confirm("Modul „" + mod + "“ mit ALLEN Dateien wirklich löschen?")) return;
+  try {
+    await api("/api/delete_module", { name: mod });
+    mod = ""; tabs = []; active = -1;
+    await refreshModules();
+    if (!modules.length) { await api("/api/new_module", { name: "hello" }); await refreshModules(); }
+    await openModule(modules[0].name);
+  } catch (err) { fail(err); }
+}
+
+function normFile(n) { return /\.[A-Za-z]+$/.test(n) ? n : n + ".c"; }
+
+async function newFile() {
+  if (!mod) return;
+  const raw = askName("Dateiname (z. B. util.c oder util.h):");
+  if (!raw) return;
+  const n = normFile(raw);
+  if (!FILE_RE.test(n)) { alert("Ungültiger Dateiname: nur Buchstaben, Ziffern, _ - . und Endung .c oder .h"); return; }
+  try { await saveAll(); await api("/api/new_file", { module: mod, path: n }); await refreshModules(); await openFile(n); renderExplorer(); }
+  catch (err) { fail(err); }
+}
+async function renameFile(path) {
+  const raw = askName("Neuer Name für „" + path + "“:", path);
+  if (!raw || raw === path) return;
+  const n = normFile(raw);
+  if (!FILE_RE.test(n)) { alert("Ungültiger Dateiname."); return; }
+  try {
+    await saveAll(); await api("/api/rename_file", { module: mod, path, new: n });
+    const t = tabs.find(x => x.path === path);
+    if (t) { t.path = n; persistTabs(); }
+    if (fileDiags[path]) { fileDiags[n] = fileDiags[path]; delete fileDiags[path]; }
+    await refreshModules(); renderTabs(); renderBar(); renderExplorer();
+  } catch (err) { fail(err); }
+}
+async function deleteFile(path) {
+  if (!confirm("Datei „" + path + "“ wirklich löschen?")) return;
+  try {
+    await api("/api/delete_file", { module: mod, path });
+    const i = tabs.findIndex(t => t.path === path);
+    if (i >= 0) {
+      const wasActive = i === active;
+      tabs.splice(i, 1);
+      if (wasActive) { active = -1; }
+      else if (i < active) active--;
+    }
+    delete fileDiags[path];
+    await refreshModules();
+    const m = curModule();
+    if (!tabs.length && m.files.length) { await loadTab(m.files.includes("main.c") ? "main.c" : m.files[0]); }
+    if (active === -1) activate(tabs.length ? 0 : -1, true); else { renderTabs(); persistTabs(); }
+    renderExplorer();
+  } catch (err) { fail(err); }
+}
+
+// ------------------------------------------------------------ Explorer ---
+function renderExplorer() {
+  const m = curModule();
+  $("#fileTitle").textContent = "📦 " + mod + (m ? ` · ${m.files.length} Dateien` : "");
+  const box = $("#fileList");
+  box.textContent = "";
+  (m ? m.files : []).forEach(f => {
+    const row = document.createElement("div");
+    row.className = "row" + (tabs.some(t => t.path === f) ? " open" : "");
+    const open = document.createElement("button"); open.type = "button"; open.textContent = (f.endsWith(".h") ? "📄 " : "📝 ") + f;
+    open.onclick = () => { $("#fileDlg").close(); openFile(f); };
+    const ren = document.createElement("button"); ren.type = "button"; ren.textContent = "✎"; ren.title = "Umbenennen"; ren.onclick = () => renameFile(f);
+    const del = document.createElement("button"); del.type = "button"; del.textContent = "🗑"; del.title = "Löschen"; del.onclick = () => deleteFile(f);
+    row.append(open, ren, del);
+    box.appendChild(row);
+  });
+}
+function openExplorer() { renderExplorer(); if (!$("#fileDlg").open) $("#fileDlg").showModal(); }
+$("#explorer").onclick = openExplorer;
+$("#addFile").onclick = newFile;
+$("#fNew").onclick = newFile;
+$("#fClose").onclick = () => $("#fileDlg").close();
+$("#fileDlg").addEventListener("click", e => { if (e.target === $("#fileDlg")) $("#fileDlg").close(); });
+
+$("#mods").onchange = async e => { if (e.target.value === "__new__") newModule(); else { await openModule(e.target.value); showPanel("edit"); } };
+
+// ---------------------------------------------------------------- Menü ---
+const menu = $("#menuDlg");
+function showFs() { $("#fsVal").textContent = fontSize + " px"; }
+function setFs(v) { fontSize = Math.min(24, Math.max(11, v)); LS.set("klab_fs", fontSize); ed.setFontSize(fontSize); showFs(); }
+function setWrap(on) { wrap = on; LS.set("klab_wrap", on ? "1" : "0"); ed.setWrap(on); $("#wrapCb").checked = on; }
+function setMinimap(on) { minimapOn = on; LS.set("klab_minimap", on ? "1" : "0"); ed.setMinimap(on); $("#mmCb").checked = on; }
+$("#menu").onclick = () => { showFs(); $("#wrapCb").checked = wrap; $("#mmCb").checked = minimapOn; menu.showModal(); };
+$("#mClose").onclick = () => menu.close();
+menu.addEventListener("click", e => { if (e.target === menu) menu.close(); });
+$("#mSave").onclick = () => { menu.close(); saveAllUi(); };
+$("#mFind").onclick = () => { menu.close(); showPanel("edit"); setTimeout(() => ed.find(), 50); };
+$("#mFiles").onclick = () => { menu.close(); openExplorer(); };
+$("#fsDown").onclick = () => setFs(fontSize - 1);
+$("#fsUp").onclick = () => setFs(fontSize + 1);
+$("#wrapCb").onchange = e => setWrap(e.target.checked);
+$("#mmCb").onchange = e => setMinimap(e.target.checked);
+$("#mRename").onclick = () => { menu.close(); renameModule(); };
+$("#mDelete").onclick = () => { menu.close(); deleteModule(); };
+
+// ------------------------------------------------------------- Ausgabe ---
+const DIAG_RE = /\/build\/([A-Za-z0-9_][A-Za-z0-9_.\-]*\.[ch]):(\d+):(?:(\d+):)?\s*(fatal error|error|warning):\s*(.*)$/;
+let diagDirty = new Set();
+
 function addLine(t) {
   const out = $("#out");
   const atEnd = out.scrollHeight - out.scrollTop - out.clientHeight < 60;
   const d = document.createElement("div");
   d.textContent = t;
+  const m = DIAG_RE.exec(t);
+  const m0 = m && curModule() && curModule().files.includes(m[1]) ? m : null;
   if (/^KLAB/.test(t)) d.className = "k";
-  else if (name && t.indexOf(name + ":") >= 0 && !/^==/.test(t)) d.className = "hl";
+  else if (m0) {
+    const path = m0[1], line = +m0[2], col = +(m0[3] || 1), sev = m0[4] === "warning" ? "warning" : "error";
+    d.className = (sev === "warning" ? "dim" : "bad") + " link";
+    d.onclick = async () => { await openFile(path); setTimeout(() => ed.goTo(line, col), 80); };
+    (fileDiags[path] = fileDiags[path] || []).push({ line, col, severity: sev, message: m0[5] });
+    diagDirty.add(path);
+  }
+  else if (mod && t.indexOf(mod + ":") >= 0 && !/^==/.test(t)) d.className = "hl";
   else if (/^FEHLER|Kernel panic|error:|Oops|BUG:/.test(t)) d.className = "bad";
   else if (/^== OK/.test(t)) d.className = "ok";
   else if (/^==/.test(t)) d.className = "dim";
@@ -148,76 +525,26 @@ function addLine(t) {
   if (atEnd) out.scrollTop = out.scrollHeight;
 }
 
-// ---------- Dateien ----------
-async function refreshList(select) {
-  const { files } = await api("/api/files");
-  const sel = $("#files");
-  sel.innerHTML = "";
-  files.forEach(f => sel.add(new Option(f + ".c", f)));
-  if (select && files.includes(select)) sel.value = select;
+function flushDiags() {
+  diagDirty.forEach(path => {
+    const t = tabs.find(x => x.path === path);
+    if (!t) return;                                    // wird beim Öffnen angewendet (loadTab)
+    if (t === tab()) ed.setDiagnostics(fileDiags[path]);
+    else t.state = ed.withDiagnostics(t.state, fileDiags[path]);
+  });
+  if (diagDirty.size) renderTabs();
+  diagDirty.clear();
 }
 
-async function openFile(n) {
-  const j = await api("/api/file?name=" + encodeURIComponent(n));
-  name = n; saved = j.code;
-  $("#code").value = j.code;
-  $("#files").value = n;
-  localStorage.setItem("klab_last", n);
+function clearDiags() {
+  fileDiags = {}; diagDirty.clear();
+  tabs.forEach(t => { if (t === tab()) ed.clearDiagnostics(); else t.state = ed.withDiagnostics(t.state, []); });
+  renderTabs();
 }
 
-async function saveCurrent() {
-  if (!name) return;
-  const code = $("#code").value;
-  if (code === saved) return;
-  await api("/api/save", { name, code });
-  saved = code;
-}
+function clearOut() { $("#out").textContent = ""; since = 0; }
 
-$("#files").onchange = async e => {
-  const target = e.target.value;
-  try { await saveCurrent(); await openFile(target); tab("edit"); }
-  catch (err) { setStatus(err.message, "bad"); e.target.value = name; }
-};
-
-$("#save").onclick = async () => {
-  try { await saveCurrent(); setStatus("gespeichert", "ok"); }
-  catch (err) { setStatus(err.message, "bad"); }
-};
-
-const TEMPLATE = n => `#include <linux/init.h>
-#include <linux/module.h>
-#include <linux/kernel.h>
-
-static int __init ${n}_init(void)
-{
-\tpr_info("${n}: geladen\\n");
-\treturn 0;
-}
-
-static void __exit ${n}_exit(void)
-{
-\tpr_info("${n}: entladen\\n");
-}
-
-module_init(${n}_init);
-module_exit(${n}_exit);
-
-MODULE_LICENSE("GPL");
-`;
-
-$("#new").onclick = async () => {
-  const n = (prompt("Name des neuen Moduls (Buchstaben, Ziffern, _):") || "").trim();
-  if (!n) return;
-  if (!NAME_RE.test(n)) { alert("Ungültiger Name."); return; }
-  try {
-    await saveCurrent();
-    const existing = (await api("/api/files")).files;
-    if (!existing.includes(n)) await api("/api/save", { name: n, code: TEMPLATE(n) });
-    await refreshList(n); await openFile(n); tab("edit");
-  } catch (err) { setStatus(err.message, "bad"); }
-};
-
-// ---------- Ausführen ----------
+// ----------------------------------------------------------- Ausführen ---
 function setRunning(on) { $("#run").disabled = on; $("#stop").disabled = !on; }
 
 async function poll() {
@@ -227,6 +554,7 @@ async function poll() {
     for (;;) {
       const j = await api("/api/job?since=" + since);
       j.lines.forEach(addLine);
+      flushDiags();
       since = j.next;
       if (!j.running) {
         setRunning(false);
@@ -241,53 +569,203 @@ async function poll() {
 }
 
 $("#run").onclick = async () => {
-  if (!name) return;
+  if (!mod) return;
   setRunning(true);
   try {
-    $("#out").textContent = ""; since = 0;
-    await api("/api/run", { name, code: $("#code").value });
-    saved = $("#code").value;
+    clearOut(); clearDiags();
+    const files = {};
+    for (const t of tabs) if (isDirty(t)) files[t.path] = textOf(t);
+    await api("/api/run", { module: mod, files });
+    for (const t of tabs) if (t.path in files) { t.saved = files[t.path]; t.dirty = isDirty(t); markDirty(t); }
+    renderBar();
     setStatus("läuft …", "run");
-    tab("out");
+    showPanel("out");
     poll();
-  } catch (err) { setStatus(err.message, "bad"); setRunning(false); addLine("FEHLER: " + err.message); tab("out"); }
+  } catch (err) { setStatus(err.message, "bad"); setRunning(false); addLine("FEHLER: " + err.message); showPanel("out"); }
 };
-
 $("#stop").onclick = () => api("/api/stop", {}).catch(e => setStatus(e.message, "bad"));
 
-// ---------- Sonderzeichen-Leiste ----------
-const KEYS = ["⇥", "{", "}", "(", ")", "[", "]", ";", "*", "&", "->", "\"", "<", ">", "=", "!", "_", "#", "\\n"];
-KEYS.forEach(k => {
+// --------------------------------------------- Werkzeugleiste (Touch) ---
+const TOOLS = [
+  ["⇥", () => ed.hasSelection() ? ed.indentMore() : ed.insert("\t"), "Einrücken / Tab"],
+  ["⇤", () => ed.indentLess(), "Ausrücken"],
+  ["↶", () => ed.undo(), "Rückgängig"],
+  ["↷", () => ed.redo(), "Wiederholen"],
+  ["//", () => ed.toggleComment(), "Kommentar umschalten"],
+  ["🔍", () => ed.find(), "Suchen"],
+  null,
+  ["{}", () => ed.insert("{}", 1)], ["()", () => ed.insert("()", 1)], ["[]", () => ed.insert("[]", 1)], ['""', () => ed.insert('""', 1)],
+  [";", () => ed.insert(";")], ["*", () => ed.insert("*")], ["&", () => ed.insert("&")], ["->", () => ed.insert("->")],
+  ["<", () => ed.insert("<")], [">", () => ed.insert(">")], ["=", () => ed.insert("=")], ["!", () => ed.insert("!")],
+  ["_", () => ed.insert("_")], ["#", () => ed.insert("#")], ["\\n", () => ed.insert("\\n")],
+];
+TOOLS.forEach(k => {
+  if (!k) { const s = document.createElement("span"); s.className = "sep"; $("#keys").appendChild(s); return; }
   const b = document.createElement("button");
-  b.textContent = k === "\\n" ? "\\n" : k;
-  b.type = "button";
-  b.addEventListener("pointerdown", e => e.preventDefault());   // Tastatur bleibt offen
-  b.addEventListener("click", () => {
-    const ta = $("#code"), s = k === "⇥" ? "\t" : k;
-    ta.setRangeText(s, ta.selectionStart, ta.selectionEnd, "end");
-    ta.focus();
-  });
+  b.textContent = k[0]; b.type = "button"; if (k[2]) { b.title = k[2]; b.setAttribute("aria-label", k[2]); }
+  b.addEventListener("pointerdown", e => e.preventDefault());   // Tastatur bleibt offen, Auswahl bleibt
+  b.addEventListener("click", k[1]);
   $("#keys").appendChild(b);
 });
-$("#code").addEventListener("keydown", e => {          // Tab-Taste (Hardware-Tastatur)
-  if (e.key === "Tab") { e.preventDefault(); e.target.setRangeText("\t", e.target.selectionStart, e.target.selectionEnd, "end"); }
-});
 
-// ---------- Start ----------
+// ------------------------------------------------------ Befehlspalette ---
+function fuzzy(q, label) {
+  if (!q) return { s: 0, idx: [] };
+  const L = label.toLowerCase(), Q = q.toLowerCase().replace(/\s+/g, "");
+  let qi = 0, last = -2, s = 0; const idx = [];
+  for (let i = 0; i < L.length && qi < Q.length; i++) {
+    if (L[i] === Q[qi]) {
+      idx.push(i);
+      s += (i === last + 1 ? 5 : 1) + (i === 0 || /[\s:\/._\-]/.test(L[i - 1]) ? 4 : 0);
+      last = i; qi++;
+    }
+  }
+  return qi === Q.length ? { s: s - L.length * 0.05, idx } : null;
+}
+
+function gotoLine(n) { showPanel("edit"); setTimeout(() => ed.goTo(n, 1), 60); }
+function nextTab(d) { if (tabs.length > 1) activate((active + d + tabs.length) % tabs.length); }
+
+function buildCommands() {
+  const c = [];
+  const add = (label, run, hint) => c.push({ label, run, hint: hint || "" });
+  add("Ausführen", () => $("#run").click(), "Strg+Enter");
+  add("Stopp", () => $("#stop").click());
+  add("Alle speichern", saveAllUi, "Strg+S");
+  add("Suchen / Ersetzen", () => { showPanel("edit"); setTimeout(() => ed.find(), 60); }, "Strg+F");
+  add("Gehe zu Zeile …", () => { const n = parseInt(askName("Zeilennummer:"), 10); if (n > 0) gotoLine(n); }, ":Zahl");
+  add("Datei: Neue Datei …", newFile);
+  add("Datei: Dateiliste öffnen", openExplorer);
+  add("Datei: Umbenennen …", () => tab() && renameFile(tab().path));
+  add("Datei: Löschen …", () => tab() && deleteFile(tab().path));
+  add("Tab: Schließen", () => closeTab(active));
+  add("Tab: Andere schließen", async () => { for (const t of tabs.slice()) if (t !== tab()) await closeTab(tabs.indexOf(t)); });
+  add("Tab: Nächster", () => nextTab(1));
+  add("Tab: Vorheriger", () => nextTab(-1));
+  add("Modul: Neues Modul …", newModule);
+  add("Modul: Umbenennen …", renameModule);
+  add("Modul: Löschen …", deleteModule);
+  add("Ansicht: Minimap umschalten", () => setMinimap(!minimapOn));
+  add("Ansicht: Zeilenumbruch umschalten", () => setWrap(!wrap));
+  add("Ansicht: Schrift größer", () => setFs(fontSize + 1));
+  add("Ansicht: Schrift kleiner", () => setFs(fontSize - 1));
+  add("Ansicht: Ausgabe anzeigen", () => showPanel("out"));
+  add("Ansicht: Editor anzeigen", () => showPanel("edit"));
+  add("Ausgabe löschen", clearOut);
+  add("Bearbeiten: Kommentar umschalten", () => ed.toggleComment(), "Strg+/");
+  add("Bearbeiten: Rückgängig", () => ed.undo(), "Strg+Z");
+  add("Bearbeiten: Wiederholen", () => ed.redo(), "Strg+Y");
+  add("Bearbeiten: Einrücken", () => ed.indentMore());
+  add("Bearbeiten: Ausrücken", () => ed.indentLess());
+  modules.forEach(m => { if (m.name !== mod) add("Modul wechseln: " + m.name, () => openModule(m.name)); });
+  return c;
+}
+
+function buildFiles() {
+  const c = [];
+  const m = curModule();
+  if (m) m.files.forEach(f => c.push({ label: f, icon: tabs.some(t => t.path === f) ? "📝 " : "📄 ",
+    hint: tabs.some(t => t.path === f) ? "offen" : "", run: () => openFile(f) }));
+  modules.forEach(x => { if (x.name !== mod) c.push({ label: x.name, icon: "📦 ", hint: "Modul", run: () => openModule(x.name) }); });
+  return c;
+}
+
+const pal = { items: [], sel: 0, all: [] };
+
+function paletteItems() {
+  const raw = $("#pin").value;
+  if (/^:/.test(raw)) {
+    const n = parseInt(raw.slice(1), 10);
+    return n > 0 ? [{ label: "Gehe zu Zeile " + n, idx: [], run: () => gotoLine(n) }] : [];
+  }
+  const cmdMode = raw.startsWith(">");
+  const q = cmdMode ? raw.slice(1).trim() : raw.trim();
+  const src = cmdMode ? buildCommands() : buildFiles();
+  const out = [];
+  src.forEach(it => { const f = fuzzy(q, it.label); if (f) out.push(Object.assign({}, it, { idx: f.idx, score: f.s })); });
+  if (q) out.sort((a, b) => b.score - a.score);
+  return out.slice(0, 60);
+}
+
+function renderPalette() {
+  pal.items = paletteItems();
+  pal.sel = Math.min(pal.sel, Math.max(0, pal.items.length - 1));
+  const ul = $("#plist");
+  ul.textContent = "";
+  if (!pal.items.length) {
+    const li = document.createElement("li"); li.className = "empty"; li.textContent = "Keine Treffer"; ul.appendChild(li); return;
+  }
+  pal.items.forEach((it, i) => {
+    const li = document.createElement("li");
+    li.className = i === pal.sel ? "sel" : "";
+    li.setAttribute("role", "option");
+    const lab = document.createElement("span");
+    if (it.icon) lab.append(it.icon);
+    const set = new Set(it.idx || []);
+    let run = "", on = false;
+    const flush = () => { if (run) { if (on) { const b = document.createElement("b"); b.textContent = run; lab.appendChild(b); } else lab.append(run); run = ""; } };
+    for (let k = 0; k < it.label.length; k++) { const m = set.has(k); if (m !== on) { flush(); on = m; } run += it.label[k]; }
+    flush();
+    const hint = document.createElement("span"); hint.className = "hint"; hint.textContent = it.hint || "";
+    li.append(lab, hint);
+    li.onpointerdown = e => e.preventDefault();          // Eingabefeld behält den Fokus
+    li.onclick = () => choose(i);
+    ul.appendChild(li);
+  });
+  const s = ul.children[pal.sel]; if (s && s.scrollIntoView) s.scrollIntoView({ block: "nearest" });
+}
+
+function openPalette(prefill) {
+  $("#palette").hidden = false;
+  $("#pin").value = prefill || "";
+  pal.sel = 0;
+  renderPalette();
+  $("#pin").focus();
+}
+function closePalette() { $("#palette").hidden = true; $("#pin").blur(); }
+function choose(i) {
+  const it = pal.items[i];
+  if (!it) return;
+  closePalette();
+  setTimeout(() => it.run(), 30);
+}
+
+$("#pin").addEventListener("input", () => { pal.sel = 0; renderPalette(); });
+$("#pin").addEventListener("keydown", e => {
+  if (e.key === "ArrowDown") { e.preventDefault(); pal.sel = Math.min(pal.items.length - 1, pal.sel + 1); renderPalette(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); pal.sel = Math.max(0, pal.sel - 1); renderPalette(); }
+  else if (e.key === "Enter") { e.preventDefault(); choose(pal.sel); }
+  else if (e.key === "Escape") { e.preventDefault(); closePalette(); }
+});
+$("#palette").addEventListener("click", e => { if (e.target === $("#palette")) closePalette(); });
+$("#pal").onclick = () => openPalette(">");
+
+document.addEventListener("keydown", e => {
+  const mod_ = e.ctrlKey || e.metaKey;
+  const k = e.key.toLowerCase();
+  if ((mod_ && e.shiftKey && k === "p") || e.key === "F1") { e.preventDefault(); openPalette(">"); }
+  else if (mod_ && !e.shiftKey && !e.altKey && k === "p") { e.preventDefault(); openPalette(""); }
+  else if (mod_ && !e.shiftKey && k === "s" && !e.defaultPrevented) { e.preventDefault(); saveAllUi(); }
+  else if (e.key === "Escape" && !$("#palette").hidden) closePalette();
+}, true);
+
+// --------------------------------------------------------------- Start ---
 (async function init() {
   try {
-    await api("/api/files");                              // löst ggf. Token-Abfrage aus
-    const last = localStorage.getItem("klab_last");
-    await refreshList(last);
-    const first = $("#files").value;
-    if (first) await openFile(first);
-    const j = await api("/api/job?since=0");              // laufenden Job wieder anzeigen
-    if (j.id) {
-      name = $("#files").value; j.lines.forEach(addLine); since = j.next;
+    await api("/api/modules");                            // löst ggf. die Token-Abfrage aus
+    await refreshModules();
+    if (!modules.length) { await api("/api/new_module", { name: "hello" }); await refreshModules(); }
+    const last = LS.get("klab_last_module", "");
+    await openModule((modules.find(m => m.name === last) || modules[0]).name);
+    const j = await api("/api/job?since=0");              // laufenden/letzten Job wieder anzeigen
+    if (j.id && j.module === mod) {
+      j.lines.forEach(addLine); flushDiags(); since = j.next;
       if (j.running) { setRunning(true); poll(); }
     }
   } catch (err) { setStatus(err.message, "bad"); }
 })();
+// Beim Verlassen/Verstecken der Seite sofort speichern (Handy-Browser beenden Tabs gern)
+document.addEventListener("visibilitychange", () => { if (document.hidden) saveAll().catch(() => {}); });
 </script>
 </body>
 </html>

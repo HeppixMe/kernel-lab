@@ -1,7 +1,8 @@
 #!/bin/bash
-# Läuft IM Container (siehe Makefile): baut src/$MODULE.c gegen den Kernel
-# im Image, packt Modul + busybox in ein initramfs und startet damit eine
-# QEMU-VM. Das Modul wird NUR innerhalb der VM geladen, nie im Host-Kernel.
+# Läuft IM Container (siehe Makefile): baut das Modul src/$MODULE/ (alle .c-Dateien
+# darin, .h-Dateien dürfen eingebunden werden) gegen den Kernel im Image, packt
+# Modul + busybox in ein initramfs und startet damit eine QEMU-VM. Das Modul wird
+# NUR innerhalb der VM geladen, nie im Host-Kernel.
 #
 # Umgebungsvariablen:  MODULE (Standard hello), TIMEOUT in s (Standard 120)
 set -u
@@ -13,13 +14,26 @@ fi
 
 MODULE=${MODULE:-hello}
 TIMEOUT=${TIMEOUT:-120}
-SRC=/lab/src/$MODULE.c
+SRC=/lab/src/$MODULE
 
 die() { echo "FEHLER: $*" >&2; exit 1; }
 
 [[ $MODULE =~ ^[A-Za-z0-9_]+$ ]] || die "MODULE darf nur Buchstaben, Ziffern und _ enthalten."
 [[ $TIMEOUT =~ ^[0-9]+$ ]]        || die "TIMEOUT muss eine Zahl (Sekunden) sein."
-[ -f "$SRC" ]                     || die "$SRC nicht gefunden."
+if [ ! -d "$SRC" ]; then
+    [ -f "/lab/src/$MODULE.c" ] && die "Altes Format: verschiebe src/$MODULE.c nach src/$MODULE/main.c (mkdir src/$MODULE && mv src/$MODULE.c src/$MODULE/main.c)."
+    die "Modul-Ordner $SRC nicht gefunden."
+fi
+# Dateien des Moduls: nur unverdächtige Namen (.c/.h), keine Unterordner
+CFILES=(); HFILES=()
+for f in "$SRC"/*; do
+    b=${f##*/}
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    [[ $b =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*\.c$ ]] && CFILES+=("$b")
+    [[ $b =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*\.h$ ]] && HFILES+=("$b")
+done
+[ ${#CFILES[@]} -gt 0 ] || die "In $SRC liegt keine .c-Datei."
+[ ! -e "$SRC/$MODULE.c" ] || die "Die Datei $MODULE.c darf nicht so heißen wie das Modul - benenne sie um (z. B. main.c)."
 
 WORK=$(mktemp -d /tmp/klab.XXXXXX) || die "Kein Arbeitsverzeichnis."
 trap 'rm -rf -- "$WORK"' EXIT   # /tmp ist ein RAM-Dateisystem: immer aufräumen
@@ -34,10 +48,15 @@ done
 echo "== Kernel für Modul und VM: $KVER"
 
 # --- 1. Modul bauen (in einer Kopie, /lab ist read-only)
-echo "== Baue Modul $MODULE"
+echo "== Baue Modul $MODULE (${#CFILES[@]} .c, ${#HFILES[@]} .h)"
 mkdir "$WORK/build"
-cp "$SRC" "$WORK/build/$MODULE.c"
-echo "obj-m := $MODULE.o" > "$WORK/build/Kbuild"
+for b in "${CFILES[@]}" "${HFILES[@]}"; do cp "$SRC/$b" "$WORK/build/$b"; done
+{
+    echo "obj-m := $MODULE.o"
+    printf '%s-y :=' "$MODULE"
+    for b in "${CFILES[@]}"; do printf ' %s.o' "${b%.c}"; done
+    echo
+} > "$WORK/build/Kbuild"
 timeout 180 make -C "/lib/modules/$KVER/build" M="$WORK/build" modules || die "Modul-Build fehlgeschlagen."
 [ -f "$WORK/build/$MODULE.ko" ] || die "$MODULE.ko wurde nicht erzeugt."
 

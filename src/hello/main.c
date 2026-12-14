@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * hello.c - minimales Hello-World-Kernelmodul.
+ * main.c (Modul hello) - minimales Hello-World-Kernelmodul.
  *
  * Wird in der QEMU-VM mit insmod geladen und danach mit rmmod entfernt.
  * Die Zeichenketten unten prüft auch der CI-Workflow.
