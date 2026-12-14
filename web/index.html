@@ -228,7 +228,7 @@ async function api(path, body) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const r = await fetch(path, {
       method: body === undefined ? "GET" : "POST",
-      headers: { "X-Token": token, "Content-Type": "application/json" },
+      headers: { "X-Token": token, "X-Klab": "1", "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (r.status === 401) { await askToken(); continue; }
