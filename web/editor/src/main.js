@@ -4,7 +4,7 @@
 import { EditorState, Compartment } from "@codemirror/state";
 import {
   EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter,
-  drawSelection, highlightSpecialChars, scrollPastEnd,
+  drawSelection, highlightSpecialChars, scrollPastEnd, ViewPlugin,
 } from "@codemirror/view";
 import {
   defaultKeymap, history, historyKeymap, indentWithTab, undo, redo,
@@ -19,9 +19,9 @@ import {
   snippetCompletion, completeAnyWord,
 } from "@codemirror/autocomplete";
 import { searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
-import { lintGutter, lintKeymap, setDiagnostics } from "@codemirror/lint";
+import { lintGutter, lintKeymap, setDiagnostics, setDiagnosticsEffect, forEachDiagnostic } from "@codemirror/lint";
 import { cpp } from "@codemirror/lang-cpp";
-import { tags as t } from "@lezer/highlight";
+import { tags as t, tagHighlighter, highlightTree } from "@lezer/highlight";
 
 // ---------------------------------------------------------------- Theme ---
 const theme = EditorView.theme({
@@ -31,6 +31,9 @@ const theme = EditorView.theme({
     fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace",
     fontSize: "var(--ed-fs, 15px)", lineHeight: "1.55", overflow: "auto",
   },
+  "&.cm-has-minimap > .cm-scroller": { marginRight: "var(--mm-w)" },
+  ".cm-minimap": { position: "absolute", right: 0, zIndex: 5, touchAction: "none", cursor: "pointer",
+                   backgroundColor: "#1e1e1e", borderLeft: "1px solid #2d2d2d" },
   ".cm-content": { caretColor: "#aeafad", padding: "6px 0" },
   ".cm-line": { padding: "0 8px 0 6px" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "#aeafad", borderLeftWidth: "2px" },
@@ -228,10 +231,144 @@ function kernelSource(ctx) {
   return { from: w.from, options: ITEMS, validFor: /^\w*$/ };
 }
 
+
+// -------------------------------------------------------------- Minimap ---
+// Eigene, touch-taugliche Minimap: Canvas mit verkleinertem Code in Syntaxfarben,
+// Fehlermarken am linken Rand, verschiebbarer Sichtfenster-Balken.
+const mmHighlighter = tagHighlighter([
+  { tag: [t.keyword, t.modifier, t.operatorKeyword, t.bool, t.null], class: "kw" },
+  { tag: [t.controlKeyword, t.processingInstruction, t.meta, t.macroName], class: "ctl" },
+  { tag: [t.typeName, t.className, t.standard(t.typeName)], class: "ty" },
+  { tag: [t.string, t.special(t.string)], class: "str" },
+  { tag: [t.number, t.integer, t.float], class: "num" },
+  { tag: [t.comment, t.lineComment, t.blockComment], class: "cmt" },
+  { tag: [t.function(t.variableName)], class: "fn" },
+]);
+const MM_COLORS = { kw: "#569cd6", ctl: "#c586c0", ty: "#4ec9b0", str: "#ce9178", num: "#b5cea8", cmt: "#6a9955", fn: "#dcdcaa" };
+const MM_DEFAULT = "#8a8f98";
+const MM_COLS = 100;          // so viele Zeichen pro Zeile passen in die Breite
+const MM_TAB = 4;
+
+function minimapWidth() { return window.innerWidth < 700 ? 56 : 96; }
+
+const minimap = ViewPlugin.fromClass(class {
+  constructor(view) {
+    this.view = view;
+    this.W = minimapWidth();
+    this.contentH = 1;
+    this.dirty = true; this.raf = 0; this.drag = false;
+    this.canvas = document.createElement("canvas");
+    this.canvas.className = "cm-minimap";
+    this.canvas.setAttribute("aria-hidden", "true");
+    this.cache = document.createElement("canvas");
+    view.dom.classList.add("cm-has-minimap");
+    view.dom.style.setProperty("--mm-w", this.W + "px");
+    view.dom.appendChild(this.canvas);
+
+    this.onScroll = () => this.schedule();
+    view.scrollDOM.addEventListener("scroll", this.onScroll, { passive: true });
+    this.ro = new ResizeObserver(() => { this.dirty = true; this.schedule(); });
+    this.ro.observe(view.scrollDOM);
+
+    const jump = e => {
+      const r = this.canvas.getBoundingClientRect(), sd = view.scrollDOM;
+      const frac = Math.min(1, Math.max(0, (e.clientY - r.top) / this.contentH));
+      sd.scrollTop = frac * sd.scrollHeight - sd.clientHeight / 2;
+    };
+    this.canvas.addEventListener("pointerdown", e => { this.drag = true; this.canvas.setPointerCapture(e.pointerId); jump(e); e.preventDefault(); });
+    this.canvas.addEventListener("pointermove", e => { if (this.drag) jump(e); });
+    const end = () => { this.drag = false; };
+    this.canvas.addEventListener("pointerup", end);
+    this.canvas.addEventListener("pointercancel", end);
+    this.schedule();
+  }
+  update(u) {
+    if (u.docChanged || u.transactions.some(tr => tr.effects.some(e => e.is(setDiagnosticsEffect)))) this.dirty = true;
+    this.schedule();
+  }
+  destroy() {
+    cancelAnimationFrame(this.raf);
+    this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
+    this.ro.disconnect();
+    this.canvas.remove();
+    this.view.dom.classList.remove("cm-has-minimap");
+    this.view.dom.style.removeProperty("--mm-w");
+  }
+  schedule() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.draw(); }); }
+
+  // Text-Ebene (teuer, nur bei Änderungen): Zeilen als farbige Balken
+  renderText(H, dpr) {
+    const { state } = this.view, doc = state.doc, W = this.W;
+    const c = this.cache; c.width = W * dpr; c.height = H * dpr;
+    const ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // immer das ganze Dokument abbilden (bei sehr langen Dateien dichter, wie eine Heatmap)
+    const lines = doc.lines, rowH = Math.min(3, H / lines), cw = (W - 8) / MM_COLS, bh = Math.max(1, rowH * 0.7);
+    this.contentH = lines * rowH; this.rowH = rowH;
+    const xOf = (text, idx) => { let col = 0; for (let i = 0; i < idx; i++) col += text.charCodeAt(i) === 9 ? MM_TAB : 1; return col; };
+    const paint = (text, a, b, y, color) => {          // nur Nicht-Leerzeichen-Läufe zeichnen
+      ctx.fillStyle = color;
+      let i = a;
+      while (i < b) {
+        while (i < b && /\s/.test(text[i])) i++;
+        const s = i;
+        while (i < b && !/\s/.test(text[i])) i++;
+        if (i > s) {
+          const x0 = 6 + Math.min(MM_COLS, xOf(text, s)) * cw, x1 = 6 + Math.min(MM_COLS, xOf(text, i)) * cw;
+          if (x1 > x0) ctx.fillRect(x0, y, Math.max(0.6, x1 - x0), bh);
+        }
+      }
+    };
+    for (let n = 1; n <= lines; n++) { const l = doc.line(n); paint(l.text, 0, l.text.length, (n - 1) * rowH, MM_DEFAULT); }
+    highlightTree(syntaxTree(state), mmHighlighter, (from, to, cls) => {
+      const color = MM_COLORS[cls.split(" ")[0]];
+      if (!color) return;
+      for (let p = from; p < to;) {
+        const l = doc.lineAt(p), end = Math.min(to, l.to);
+        if (end > p) paint(l.text, p - l.from, end - l.from, (l.number - 1) * rowH, color);
+        p = end + 1;
+      }
+    });
+    // Fehler/Warnungen: farbige Marken am linken Rand
+    forEachDiagnostic(state, (d, from) => {
+      const n = doc.lineAt(Math.min(from, doc.length)).number;
+      ctx.fillStyle = d.severity === "error" ? "#f14c4c" : "#cca700";
+      ctx.fillRect(0, (n - 1) * rowH, 4, Math.max(2, rowH));      // Marke immer gut sichtbar
+    });
+  }
+
+  draw() {
+    const sd = this.view.scrollDOM, H = sd.clientHeight, W = this.W, dpr = window.devicePixelRatio || 1;
+    if (H <= 0) return;
+    const cv = this.canvas;
+    if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; this.dirty = true; }
+    cv.style.width = W + "px"; cv.style.height = H + "px"; cv.style.top = sd.offsetTop + "px";
+    if (this.dirty) { this.renderText(H, dpr); this.dirty = false; }
+    const ctx = cv.getContext("2d");
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(this.cache, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const sh = sd.scrollHeight || 1, y = sd.scrollTop / sh * this.contentH, h = Math.max(10, sd.clientHeight / sh * this.contentH);
+    ctx.fillStyle = this.drag ? "rgba(160,160,160,.38)" : "rgba(121,121,121,.30)";
+    ctx.fillRect(0, y, W, Math.min(h, H - y));
+  }
+});
+
+function toRanges(doc, diags) {
+  return diags.filter(d => d.line >= 1 && d.line <= doc.lines).map(d => {
+    const l = doc.line(d.line);
+    let from = Math.min(l.from + Math.max(0, (d.col || 1) - 1), l.to);
+    const m = /^[\w]+/.exec(doc.sliceString(from, l.to));
+    let to = m ? from + m[0].length : Math.min(from + 1, l.to);
+    if (to <= from) { from = l.from; to = Math.max(l.to, l.from); }   // leere Zeile: ganze Zeile
+    return { from, to, severity: d.severity || "error", message: d.message };
+  });
+}
+
 // --------------------------------------------------------------- Editor ---
 export function create(parent, opts = {}) {
   const wrapC = new Compartment();
-  let wrap = !!opts.wrap;
+  const mmC = new Compartment();
+  let wrap = !!opts.wrap, mm = opts.minimap !== false;
   const cb = {
     change: opts.onChange || (() => {}), cursor: opts.onCursor || (() => {}),
     save: opts.onSave || (() => {}), run: opts.onRun || (() => {}),
@@ -259,6 +396,7 @@ export function create(parent, opts = {}) {
     theme,
     syntaxHighlighting(highlight),
     wrapC.of(wrap ? EditorView.lineWrapping : []),
+    mmC.of(mm ? minimap : []),
     EditorView.contentAttributes.of({
       autocapitalize: "off", autocorrect: "off", spellcheck: "false", autocomplete: "off",
       "aria-label": "Quelltext",
@@ -286,10 +424,22 @@ export function create(parent, opts = {}) {
   return {
     getValue: () => view.state.doc.toString(),
     // setzt Text UND Undo-Verlauf zurück (neue Datei = neuer Verlauf)
-    setValue(text) {
-      view.setState(mkState(text)); view.scrollDOM.scrollTop = 0;
-      cb.cursor(1, 1, 0, view.state.doc.lines);       // Statusleiste auffrischen
+    setValue(text) { this.setState(mkState(text)); },
+    // Zustand pro Tab: Text, Undo-Verlauf, Cursor, Fehlermarken bleiben erhalten
+    makeState: text => mkState(text),
+    getState: () => view.state,
+    setState(st) {
+      view.setState(st);
+      view.dispatch({ effects: [wrapC.reconfigure(wrap ? EditorView.lineWrapping : []), mmC.reconfigure(mm ? minimap : [])] });
+      const sel = st.selection.main, line = st.doc.lineAt(sel.head);
+      cb.cursor(line.number, sel.head - line.from + 1, Math.abs(sel.to - sel.from), st.doc.lines);
     },
+    getScroll: () => [view.scrollDOM.scrollTop, view.scrollDOM.scrollLeft],
+    setScroll(top, left) {
+      const apply = () => { view.scrollDOM.scrollTop = top; view.scrollDOM.scrollLeft = left; };
+      apply(); requestAnimationFrame(apply);          // nach dem ersten Layout nochmals
+    },
+    setMinimap(on) { mm = !!on; view.dispatch({ effects: mmC.reconfigure(mm ? minimap : []) }); },
     // back > 0: Cursor danach um so viele Zeichen zurück (z. B. in ein Klammerpaar)
     insert(text, back = 0) {
       view.dispatch(view.state.replaceSelection(text), { scrollIntoView: true, userEvent: "input" });
@@ -314,18 +464,9 @@ export function create(parent, opts = {}) {
       view.focus();
     },
     // diags: [{line, col, severity: "error"|"warning"|"info", message}]
-    setDiagnostics(diags) {
-      const doc = view.state.doc;
-      const list = diags.filter(d => d.line >= 1 && d.line <= doc.lines).map(d => {
-        const l = doc.line(d.line);
-        let from = Math.min(l.from + Math.max(0, (d.col || 1) - 1), l.to);
-        const m = /^[\w]+/.exec(doc.sliceString(from, l.to));
-        let to = m ? from + m[0].length : Math.min(from + 1, l.to);
-        if (to <= from) { from = l.from; to = Math.max(l.to, l.from); }   // leere Zeile: ganze Zeile
-        return { from, to, severity: d.severity || "error", message: d.message };
-      });
-      view.dispatch(setDiagnostics(view.state, list));
-    },
+    setDiagnostics(diags) { view.dispatch(setDiagnostics(view.state, toRanges(view.state.doc, diags))); },
+    // dasselbe für einen Tab-Zustand, der gerade nicht angezeigt wird (gibt neuen Zustand zurück)
+    withDiagnostics: (state, diags) => state.update(setDiagnostics(state, toRanges(state.doc, diags))).state,
     clearDiagnostics() { view.dispatch(setDiagnostics(view.state, [])); },
     view,
   };

@@ -41,30 +41,44 @@ make web
 Im Terminal erscheint eine Adresse wie `http://192.168.1.50:8080/#token=…`. Öffne sie im Browser
 deines Handys (gleiches WLAN). Der Token wird gespeichert, danach reicht `http://<pi-ip>:8080/`.
 
-- **Datei-Auswahl oben**: Modul wählen. **＋** legt ein neues Modul an, **⋯** öffnet das Menü
-  (Speichern, Suchen/Ersetzen, Schriftgröße, Zeilenumbruch, Umbenennen, Löschen).
-- **Editor / Ausgabe**: Reiter zum Umschalten. **▶ Ausführen** speichert, baut und startet die VM; die Ausgabe
-  erscheint live. **■ Stopp** bricht ab.
-- **Compiler-Fehler** werden im Editor rot unterlegt (Punkt am Rand, Wellenlinie, Text beim Antippen);
-  ein Tipp auf die Fehlerzeile in der Ausgabe springt an die Stelle im Code.
+- **Modul-Auswahl oben**: Modul wählen oder mit „＋ Neues Modul …“ anlegen. **>_** öffnet die Befehlspalette,
+  **⋯** das Menü (Speichern, Suchen, Schriftgröße, Zeilenumbruch, Minimap, Modul umbenennen/löschen).
+- **Tabs**: Jede geöffnete Datei hat einen Tab wie in VS Code (Punkt = ungespeichert, × = schließen).
+  **☰** zeigt alle Dateien des Moduls (öffnen, umbenennen, löschen), **＋** legt eine neue Datei an.
+  Jeder Tab merkt sich Rückgängig-Verlauf, Cursor und Scroll-Position.
+- **Editor / Ausgabe**: Reiter zum Umschalten. **▶ Ausführen** speichert alle Dateien, baut und startet die VM;
+  die Ausgabe erscheint live. **■ Stopp** bricht ab.
+- **Compiler-Fehler** werden in der betroffenen Datei rot unterlegt (Punkt am Rand, Wellenlinie, Marke in der
+  Minimap, roter Tab). Ein Tipp auf die Fehlerzeile in der Ausgabe öffnet die Datei und springt an die Stelle.
 - Grün hervorgehoben sind die Zeilen deines Moduls in der Ausgabe.
+
+### Die Befehlspalette (`>_`)
+
+Wie in VS Code (`Strg+Umschalt+P` oder `F1`, auf dem Handy der Knopf **>_**):
+
+- `>` und tippen: **Befehle** (Ausführen, Speichern, Neue Datei, Tab schließen, Modul wechseln, Minimap, Schriftgröße …).
+  Es genügen einzelne Buchstaben: `>mini` findet „Minimap umschalten“.
+- ohne `>` (`Strg+P`): **Dateien und Module** schnell öffnen.
+- `:42` springt zu Zeile 42.
 
 ### Der Editor
 
 Der Editor (CodeMirror 6, Optik wie VS Code „Dark+“) kann:
 
 - Syntaxfarben für C, Zeilennummern, aktuelle Zeile hervorgehoben, Klammer-Paare, Code einklappen (Pfeil am Rand)
+- **Minimap** rechts: verkleinerter Code in Syntaxfarben mit Fehlermarken; antippen oder ziehen scrollt
+  (abschaltbar im Menü oder per Palette)
 - **Autovervollständigung** mit Kernel-Funktionen und Snippets (`pr_info`, `kmalloc`, `mutex_lock`, `fops` …),
   `#include <linux/…>`-Vorschläge und Wörtern aus deinem Code; `modul` fügt ein komplettes Modul-Gerüst ein
 - Klammern/Anführungszeichen automatisch schließen, automatisch einrücken (Tabs wie im Kernel-Stil)
 - Suchen und Ersetzen (🔍), Rückgängig/Wiederholen (↶ ↷), Kommentar umschalten (`//`), Ein-/Ausrücken (⇥ ⇤)
 - Mehrfachauswahl, Zeilen verschieben usw. mit Tastatur (Desktop): `Strg+Enter` = Ausführen, `Strg+S` = Speichern,
   `Strg+F` = Suchen, `Strg+/` = Kommentar, `Strg+Leertaste` = Vorschläge
-- **Autosave**: 2 Sekunden nach der letzten Eingabe und beim Verlassen der Seite wird gespeichert
-  (in der Statusleiste unten siehst du „✓ gespeichert“). Schriftgröße und Umbruch werden gemerkt.
+- **Autosave**: 2 Sekunden nach der letzten Eingabe und beim Verlassen der Seite werden alle geänderten Dateien
+  gespeichert (Statusleiste unten: „✓ gespeichert“). Schriftgröße, Umbruch, Minimap, geöffnete Tabs werden gemerkt.
 
 Änderungen am Code brauchen **kein** neues Image – die Dateien aus `src/` und `web/` werden nur eingehängt.
-Gespeicherte Module liegen als normale Dateien in `src/` (also auch per `git` versionierbar).
+Gespeicherte Module liegen als normale Dateien in `src/<modul>/` (also auch per `git` versionierbar).
 
 **Sicherheit der Weboberfläche:** Wer den Token kennt, kann auf dem Pi Code kompilieren und in der VM
 ausführen lassen. Der Token steht in `.klab-token` (nicht in git). Die Verbindung ist unverschlüsselt (HTTP) –
@@ -74,8 +88,8 @@ nutze sie nur im vertrauten Heimnetz und gib den Port **nicht** ins Internet fre
 ## Start ohne Oberfläche
 
 ```bash
-make run                     # src/hello.c
-make run MODULE=meinmodul    # src/meinmodul.c
+make run                     # Modul src/hello/
+make run MODULE=meinmodul    # Modul src/meinmodul/
 make run TIMEOUT=300         # längeres VM-Timeout (Sekunden)
 ```
 
@@ -83,11 +97,19 @@ make run TIMEOUT=300         # längeres VM-Timeout (Sekunden)
 
 ## Eigenes Modul hinzufügen
 
-- **Im Browser:** **＋**, Namen eingeben (Buchstaben, Ziffern, `_`), Code schreiben, **▶ Ausführen**.
-- **Als Datei:** `src/meinmodul.c` anlegen und `make run MODULE=meinmodul`. Das Modul heißt dann `meinmodul`.
+Ein Modul ist ein **Ordner** `src/<name>/` mit `.c`- und `.h`-Dateien (flach, keine Unterordner). Alle `.c`-Dateien
+werden zu **einem** Modul `<name>.ko` zusammengebaut; `.h`-Dateien bindest du mit `#include "datei.h"` ein.
 
-Eine Datei = ein Modul (`src/<name>.c`). Die Meldungen schreibst du mit `pr_info(...)`; sie erscheinen in der Ausgabe.
-Die Vorlage, die **＋** erzeugt, ist ein guter Startpunkt – oder schau in `src/hello.c`.
+- **Im Browser:** Modul-Auswahl → „＋ Neues Modul …“, Namen eingeben (Buchstaben, Ziffern, `_`). Es entsteht
+  `src/<name>/main.c` mit einer Vorlage. Weitere Dateien mit **＋** in der Tab-Leiste (`util.c`, `util.h` …).
+- **Als Dateien:** `mkdir src/meinmodul`, Dateien hineinlegen, dann `make run MODULE=meinmodul`.
+
+Regeln: Dateinamen nur aus Buchstaben, Ziffern, `_`, `-`, `.` mit Endung `.c` oder `.h`. Keine Datei darf so
+heißen wie das Modul (`meinmodul.c` im Ordner `meinmodul` geht nicht – nimm `main.c`); „main“ ist als
+Modulname reserviert. Die Meldungen schreibst du mit `pr_info(...)`; sie erscheinen in der Ausgabe.
+
+Altes Format (`src/name.c`)? Die Weboberfläche verschiebt solche Dateien beim Start automatisch nach
+`src/name/main.c`.
 
 ## Gut zu wissen
 
@@ -113,7 +135,7 @@ npm run build      # schreibt ../vendor/editor.js
 
 Der Workflow `.github/workflows/test.yml` läuft bei jedem Push auf einem arm64-Runner: Er baut das Image,
 startet die VM per `make run`, prüft, dass die Meldung `hello: Hallo aus dem Kernel!` in der Ausgabe steht,
-und testet die Weboberfläche per API (`tests/web_smoke.sh`).
+und testet die Weboberfläche per API (`tests/web_smoke.sh`), darunter ein Modul aus mehreren Dateien.
 
 ## Dateien
 
@@ -124,6 +146,6 @@ und testet die Weboberfläche per API (`tests/web_smoke.sh`).
 | `web/server.py`, `web/index.html` | Weboberfläche (Server nur Python-Standardbibliothek) |
 | `web/vendor/editor.js` | fertig gebündelter Editor (CodeMirror), Lizenzen in `web/vendor/THIRD-PARTY.txt` |
 | `web/editor/` | Quelltext des Editor-Bündels (nur nötig, wenn du den Editor ändern willst) |
-| `src/hello.c` | Hello-World-Modul |
+| `src/hello/main.c` | Hello-World-Modul |
 | `Makefile` | `make build`, `make run`, `make web` |
 | `tests/web_smoke.sh` | API-Rauchtest für CI |
