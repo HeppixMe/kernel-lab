@@ -1,14 +1,17 @@
 #!/bin/bash
 # Rauchtest der Weboberfläche (für CI und von Hand).
-#   tests/web_smoke.sh http://127.0.0.1:8080 "$(cat .klab-token)"
-# Prüft: Token-Schutz, Editor-Bündel, Einzeldatei-Modul (hello) und ein
+#   tests/web_smoke.sh http://127.0.0.1:8080            (Server ohne Token)
+#   tests/web_smoke.sh http://127.0.0.1:8080 "$TOKEN"   (Server mit Token, make web AUTH=1)
+# Prüft: Schutz vor fremden Webseiten (ohne Passwort), Editor-Bündel, Einzeldatei-Modul (hello) und ein
 # Mehrdatei-Modul (2 x .c + 1 x .h) per API in der VM.
 set -euo pipefail
-BASE=${1:?Basis-URL fehlt}; TOKEN=${2:?Token fehlt}
+BASE=${1:?Basis-URL fehlt}; TOKEN=${2:-}
 cd "$(dirname "$0")/.."
 LOG=web_smoke.log
 
-api() { curl -sf -H "X-Token: $TOKEN" -H 'Content-Type: application/json' "$@"; }
+api() { curl -sf -H "X-Token: $TOKEN" -H "X-Klab: 1" -H 'Content-Type: application/json' "$@"; }
+status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+check() { [ "$2" = "$3" ] || { echo "FEHLER: $1: erwartet $3, bekommen $2"; exit 1; }; echo "ok: $1 -> $3"; }
 
 # Startet ein Modul (JSON-Datei mit {module, files}), wartet aufs Ende, schreibt die Ausgabe nach $LOG.
 run_and_wait() {
@@ -29,9 +32,14 @@ expect() {
     echo "ok: Ausgabe enthält '$1'"
 }
 
-code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/modules")
-[ "$code" = 401 ] || { echo "FEHLER: /api/modules ohne Token liefert $code statt 401"; exit 1; }
-echo "ok: ohne Token -> 401"
+# Schutz vor fremden Webseiten / DNS-Rebinding (gilt auch ohne Token)
+check "ohne X-Klab-Header"      "$(status -H "X-Token: $TOKEN" "$BASE/api/modules")" 403
+check "fremder Origin (POST)"   "$(status -H "X-Token: $TOKEN" -H "X-Klab: 1" -H "Origin: http://boese.example.com" -d '{}' "$BASE/api/stop")" 403
+check "fremder Host"            "$(status -H "X-Token: $TOKEN" -H "X-Klab: 1" -H "Host: boese.example.com" "$BASE/api/modules")" 403
+check "korrekte Anfrage"        "$(status -H "X-Token: $TOKEN" -H "X-Klab: 1" "$BASE/api/modules")" 200
+if [ -n "$TOKEN" ]; then
+    check "mit Token-Modus, ohne Token" "$(status -H "X-Klab: 1" "$BASE/api/modules")" 401
+fi
 
 size=$(curl -sf -H "Accept-Encoding: gzip" "$BASE/vendor/editor.js" | gunzip | wc -c)
 [ "$size" -gt 100000 ] || { echo "FEHLER: Editor-Bündel fehlt oder zu klein ($size Bytes)"; exit 1; }

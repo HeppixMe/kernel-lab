@@ -26,18 +26,28 @@ jobs:
           grep -F "hello: Hallo aus dem Kernel!" vm.log
           grep -F "hello: Tschuess aus dem Kernel!" vm.log
 
-      - name: Weboberfläche testen (make web + API)
+      - name: Weboberfläche testen (make web, ohne Passwort)
         run: |
           make web PORT=8080 > web.log 2>&1 &
           for _ in $(seq 1 60); do
             curl -sf -o /dev/null http://127.0.0.1:8080/ && break
             sleep 1
           done
-          tests/web_smoke.sh http://127.0.0.1:8080 "$(cat .klab-token)"
+          tests/web_smoke.sh http://127.0.0.1:8080
+          docker ps -q --filter ancestor=kernel-lab | xargs -r docker stop
+
+      - name: Weboberfläche testen (make web AUTH=1, mit Token)
+        run: |
+          make web AUTH=1 PORT=8081 > web_auth.log 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -sf -o /dev/null http://127.0.0.1:8081/ && break
+            sleep 1
+          done
+          tests/web_smoke.sh http://127.0.0.1:8081 "$(cat .klab-token)"
 
       - name: Logs ansehen (bei Fehler)
         if: failure()
-        run: tail -n 100 vm.log web.log web_smoke.log || true
+        run: tail -n 100 vm.log web.log web_auth.log web_smoke.log || true
 
       - name: Server stoppen
         if: always()

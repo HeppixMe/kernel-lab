@@ -21,7 +21,11 @@ Unterordner). Alle .c-Dateien werden zu <modul>.ko zusammengebaut.
   POST /api/stop                  bricht den laufenden Job ab
   GET  /api/job?since=N           Ausgabezeilen ab Zeile N + Status
 
-Alle /api-Aufrufe brauchen den Header "X-Token" (Umgebungsvariable KLAB_TOKEN).
+Schutz ohne Passwort (immer aktiv): /api-Aufrufe brauchen den Header "X-Klab: 1"
+(Webseiten anderer Herkunft können ihn nicht setzen), der Origin muss zum Host passen,
+und der Host-Name muss eine IP, "localhost", "*.local" oder ein Name ohne Punkt sein
+(gegen DNS-Rebinding). Optional zusätzlich ein Token: Umgebungsvariable KLAB_TOKEN,
+dann brauchen /api-Aufrufe auch den Header "X-Token".
 Es läuft immer nur ein Job gleichzeitig.
 """
 import gzip
@@ -57,6 +61,19 @@ MAX_FILES = 40              # Dateien pro Modul
 MAX_LINES = 20_000          # Ausgabezeilen pro Job
 JOB_LIMIT = TIMEOUT + 240   # harte Obergrenze (Build + VM) in Sekunden
 MAIN = "main.c"
+EXTRA_HOSTS = {h.strip().lower() for h in os.environ.get("KLAB_ALLOWED_HOSTS", "").split(",") if h.strip()}
+IPV4_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
+
+
+def host_ok(host_header):
+    """Host-Header prüfen (Schutz vor DNS-Rebinding): IP-Adresse, localhost, *.local,
+    ein Name ohne Punkt (z. B. "raspberrypi") oder ausdrücklich erlaubt."""
+    h = (host_header or "").strip().lower()
+    if h.startswith("["):                                   # IPv6: [::1]:8080
+        return h.find("]") > 0
+    h = h.rsplit(":", 1)[0] if ":" in h else h
+    return bool(h) and (IPV4_RE.match(h) or h == "localhost" or h.endswith(".local")
+                        or "." not in h or h in EXTRA_HOSTS)
 
 
 class ApiError(Exception):
@@ -356,9 +373,23 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def guard(self, api):
+        """Schutz ohne Passwort. Gibt eine Fehlermeldung zurück oder None."""
+        host = self.headers.get("Host", "")
+        if not host_ok(host):
+            return "Host nicht erlaubt (Zugriff per IP-Adresse oder Rechnername im Heimnetz verwenden)."
+        origin = self.headers.get("Origin")
+        if origin is not None and origin.split("://", 1)[-1].lower() != host.lower():
+            return "Fremde Herkunft (Origin) nicht erlaubt."
+        if api and self.headers.get("X-Klab") != "1":
+            return "Header X-Klab fehlt."
+        return None
+
     def authed(self):
+        if not TOKEN:                       # kein Token konfiguriert: offen (Schutz s. guard)
+            return True
         given = self.headers.get("X-Token", "")
-        return bool(TOKEN) and hmac.compare_digest(given.encode(), TOKEN.encode())
+        return hmac.compare_digest(given.encode(), TOKEN.encode())
 
     def read_body(self):
         """Liest den Request-Body IMMER vollständig (sonst bleibt bei Keep-Alive
@@ -373,6 +404,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        err = self.guard(url.path.startswith("/api/"))
+        if err:
+            return self.send(403, {"error": err})
         if url.path in ("/", "/index.html"):
             return self.send(200, INDEX.read_bytes(), "text/html; charset=utf-8")
         if url.path in STATIC:
@@ -430,6 +464,9 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.read_body()
         if raw is None:
             self.close_connection = True    # Body nicht gelesen -> Verbindung nicht wiederverwenden
+        err = self.guard(True)
+        if err:
+            return self.send(403, {"error": err})
         if not self.authed():
             return self.send(401, {"error": "Token fehlt oder falsch"})
         if raw is None:
@@ -454,12 +491,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    if not TOKEN or len(TOKEN) < 16:
-        sys.exit("KLAB_TOKEN fehlt oder ist zu kurz (mind. 16 Zeichen). Start per 'make web'.")
+    if TOKEN and len(TOKEN) < 16:
+        sys.exit("KLAB_TOKEN ist zu kurz (mind. 16 Zeichen) - leer lassen für Betrieb ohne Passwort.")
     migrate_flat_files()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     srv.daemon_threads = True
-    print(f"kernel-lab Web läuft auf Port {PORT}", flush=True)
+    print(f"kernel-lab Web läuft auf Port {PORT} ({'mit Token' if TOKEN else 'OHNE Passwort - nur im vertrauten Netz betreiben'})", flush=True)
     srv.serve_forever()
 
 

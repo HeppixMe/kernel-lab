@@ -38,8 +38,8 @@ Das Docker-Image wird beim ersten Start automatisch gebaut (einige Minuten, brau
 make web
 ```
 
-Im Terminal erscheint eine Adresse wie `http://192.168.1.50:8080/#token=…`. Öffne sie im Browser
-deines Handys (gleiches WLAN). Der Token wird gespeichert, danach reicht `http://<pi-ip>:8080/`.
+Im Terminal erscheint eine Adresse wie `http://192.168.1.50:8080/`. Öffne sie im Browser deines Handys
+(gleiches WLAN) – **ohne Passwort**. Tipp: als Lesezeichen speichern oder „Zum Startbildschirm hinzufügen“.
 
 - **Modul-Auswahl oben**: Modul wählen oder mit „＋ Neues Modul …“ anlegen. **>_** öffnet die Befehlspalette,
   **⋯** das Menü (Speichern, Suchen, Schriftgröße, Zeilenumbruch, Minimap, Modul umbenennen/löschen).
@@ -80,10 +80,24 @@ Der Editor (CodeMirror 6, Optik wie VS Code „Dark+“) kann:
 Änderungen am Code brauchen **kein** neues Image – die Dateien aus `src/` und `web/` werden nur eingehängt.
 Gespeicherte Module liegen als normale Dateien in `src/<modul>/` (also auch per `git` versionierbar).
 
-**Sicherheit der Weboberfläche:** Wer den Token kennt, kann auf dem Pi Code kompilieren und in der VM
-ausführen lassen. Der Token steht in `.klab-token` (nicht in git). Die Verbindung ist unverschlüsselt (HTTP) –
-nutze sie nur im vertrauten Heimnetz und gib den Port **nicht** ins Internet frei. Von unterwegs: VPN
-(z. B. WireGuard oder Tailscale). Anderen Port: `make web PORT=9000`.
+**Sicherheit der Weboberfläche:** Standardmäßig gibt es **kein Passwort**: Jeder, der den Port im selben
+Netzwerk erreicht, kann auf dem Pi Module bauen und in der VM ausführen lassen. Das ist für ein vertrautes
+Heimnetz gedacht. Die Verbindung ist unverschlüsselt (HTTP); gib den Port **nicht** ins Internet frei
+(Router-Portfreigabe!). Von unterwegs: VPN (z. B. WireGuard oder Tailscale).
+
+Ohne Passwort bleibt eingebaut, was du nicht merkst: Der Server lehnt Anfragen von **fremden Webseiten** ab
+(Pflicht-Header, Origin- und Host-Prüfung, gegen Cross-Site-Anfragen und DNS-Rebinding). Eine Seite, die du
+im Handy-Browser öffnest, kann den Pi also nicht heimlich ansteuern. Der Zugriff funktioniert per IP-Adresse,
+`localhost`, `<name>.local` oder Rechnername ohne Punkt; einen anderen Namen erlaubst du mit
+`KLAB_ALLOWED_HOSTS=name.example.com` (Umgebungsvariable des Containers).
+
+Strenger, wenn du willst:
+
+```bash
+make web AUTH=1           # zusätzlich Zugangs-Token (Link mit #token=… erscheint im Terminal, steht in .klab-token)
+make web BIND=127.0.0.1   # nur auf dem Pi selbst erreichbar (z. B. per SSH-Tunnel)
+make web PORT=9000        # anderer Port
+```
 
 ## Start ohne Oberfläche
 
