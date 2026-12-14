@@ -33,16 +33,20 @@
   .panel { flex:1; min-width:0; min-height:0; display:none; flex-direction:column; }
   body[data-tab="edit"] #pEdit, body[data-tab="out"] #pOut { display:flex; }
 
-  #code { flex:1; width:100%; resize:none; border:0; outline:0; background:var(--bg); color:var(--fg);
-          padding:12px; font:16px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-          tab-size:4; white-space:pre; overflow:auto; }
+  #code { flex:1; min-height:0; position:relative; overflow:hidden; background:#1e1e1e; }
+  #code .cm-editor { height:100%; }
+  #sbar { display:flex; justify-content:space-between; gap:10px; padding:3px 10px; font-size:12px; color:#cfd8e3;
+          background:#007acc; white-space:nowrap; overflow:hidden; }
+  #sbar.dirty { background:#6b4e16; }
+  #sbar span:last-child { overflow:hidden; text-overflow:ellipsis; }
   #keys { display:flex; gap:6px; overflow-x:auto; padding:6px 8px; border-top:1px solid var(--line); background:var(--panel); }
   #keys button { min-width:44px; padding:0 10px; font-family:ui-monospace, Menlo, Consolas, monospace; flex:none; }
-
+  #keys .sep { width:1px; background:var(--line); flex:none; margin:4px 2px; }
   #out { flex:1; margin:0; overflow:auto; padding:10px 12px; background:#0a0e13;
          font:13px/1.35 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
   #out div { white-space:pre-wrap; word-break:break-word; }
   #out .k { color:var(--acc); } #out .hl { color:var(--ok); font-weight:600; }
+  #out .link { text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
   #out .bad { color:var(--bad); } #out .ok { color:var(--ok); font-weight:600; } #out .dim { color:var(--dim); }
 
   footer { display:flex; gap:8px; padding:8px 10px; padding-bottom:max(8px, env(safe-area-inset-bottom));
@@ -59,6 +63,13 @@
   dialog::backdrop { background:rgba(0,0,0,.6); }
   dialog input { width:100%; min-height:44px; font-size:16px; padding:0 10px; margin:10px 0; border-radius:10px;
                  border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  #menuDlg { padding:10px; }
+  #menuDlg button, #menuDlg .row { width:100%; display:flex; align-items:center; justify-content:space-between; min-height:48px; margin:4px 0; text-align:left; }
+  #menuDlg .row { padding:0 14px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+  #menuDlg .row button { width:48px; min-height:36px; margin:0 0 0 6px; justify-content:center; }
+  #menuDlg .row div { display:flex; align-items:center; }
+  #menuDlg input[type=checkbox] { width:24px; height:24px; min-height:0; margin:0; }
+  #menuDlg .danger { color:var(--bad); }
   dialog p { margin:0; color:var(--dim); font-size:14px; }
 </style>
 </head>
@@ -66,7 +77,7 @@
 <header>
   <select id="files" aria-label="Datei"></select>
   <button id="new" title="Neues Modul">＋</button>
-  <button id="save" title="Speichern">💾</button>
+  <button id="menu" title="Menü" aria-label="Menü">⋯</button>
   <span id="status">bereit</span>
 </header>
 <nav>
@@ -75,8 +86,8 @@
 </nav>
 <main>
   <section class="panel" id="pEdit">
-    <textarea id="code" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off"
-              aria-label="Quelltext"></textarea>
+    <div id="code"></div>
+    <div id="sbar"><span id="pos">Ln 1, Spalte 1</span><span id="sinfo"></span></div>
     <div id="keys"></div>
   </section>
   <section class="panel" id="pOut">
@@ -88,6 +99,16 @@
   <button id="stop" disabled>■ Stopp</button>
 </footer>
 
+<dialog id="menuDlg">
+  <button id="mSave">💾&nbsp; Speichern</button>
+  <button id="mFind">🔍&nbsp; Suchen / Ersetzen</button>
+  <div class="row"><span>Schriftgröße <b id="fsVal"></b></span><div><button id="fsDown" type="button">A−</button><button id="fsUp" type="button">A+</button></div></div>
+  <label class="row"><span>Zeilenumbruch</span><input id="wrapCb" type="checkbox"></label>
+  <button id="mRename">✏️&nbsp; Umbenennen …</button>
+  <button id="mDelete" class="danger">🗑&nbsp; Modul löschen …</button>
+  <button id="mClose">Schließen</button>
+</dialog>
+
 <dialog id="tokDlg">
   <form method="dialog">
     <p>Zugangs-Token eingeben (steht im Terminal bei <code>make web</code>):</p>
@@ -96,6 +117,7 @@
   </form>
 </dialog>
 
+<script src="/vendor/editor.js"></script>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -104,7 +126,7 @@ let token = localStorage.getItem("klab_token") || "";
 const m = location.hash.match(/token=([^&]+)/);
 if (m) { token = decodeURIComponent(m[1]); localStorage.setItem("klab_token", token); history.replaceState(null, "", location.pathname); }
 
-let name = "", saved = "", polling = false, since = 0;
+let name = "", saved = "", polling = false, since = 0, saveTimer = null, saving = false, diags = [];
 
 function setStatus(text, cls) { const s = $("#status"); s.textContent = text; s.className = cls || ""; }
 function tab(t) { document.body.dataset.tab = t; }
@@ -133,13 +155,42 @@ async function api(path, body) {
   throw new Error("Nicht autorisiert");
 }
 
+// ---------- Editor ----------
+let fontSize = Math.min(24, Math.max(11, parseInt(localStorage.getItem("klab_fs") || "15", 10) || 15));
+let wrap = localStorage.getItem("klab_wrap") === null ? innerWidth < 700 : localStorage.getItem("klab_wrap") === "1";
+let cur = { line: 1, col: 1, sel: 0, lines: 1 };
+
+function renderBar() {
+  const dirty = !!name && ed.getValue() !== saved;
+  $("#pos").textContent = `Ln ${cur.line}, Spalte ${cur.col}` + (cur.sel ? ` (${cur.sel} markiert)` : "");
+  $("#sinfo").textContent = (name ? name + ".c · " : "") + cur.lines + " Zeilen · C · " + (dirty ? "● ungespeichert" : "✓ gespeichert");
+  $("#sbar").classList.toggle("dirty", dirty);
+}
+
+const ed = KEditor.create($("#code"), {
+  doc: "", fontSize, wrap,
+  onChange() { renderBar(); clearTimeout(saveTimer); saveTimer = setTimeout(() => saveCurrent().catch(() => {}), 2000); },
+  onCursor(line, col, sel, lines) { cur = { line, col, sel, lines }; renderBar(); },
+  onSave() { $("#mSave").click(); },
+  onRun() { $("#run").click(); },
+});
+
 // ---------- Ausgabe ----------
+const DIAG_RE = /\/([A-Za-z0-9_]+)\.c:(\d+):(?:(\d+):)?\s*(fatal error|error|warning):\s*(.*)$/;
+
 function addLine(t) {
   const out = $("#out");
   const atEnd = out.scrollHeight - out.scrollTop - out.clientHeight < 60;
   const d = document.createElement("div");
   d.textContent = t;
+  const m = DIAG_RE.exec(t);
   if (/^KLAB/.test(t)) d.className = "k";
+  else if (m && m[1] === name) {
+    d.className = (m[4] === "warning" ? "dim" : "bad") + " link";
+    const line = +m[2], col = +(m[3] || 1);
+    d.onclick = () => { tab("edit"); setTimeout(() => ed.goTo(line, col), 50); };
+    diags.push({ line, col, severity: m[4] === "warning" ? "warning" : "error", message: m[5] });
+  }
   else if (name && t.indexOf(name + ":") >= 0 && !/^==/.test(t)) d.className = "hl";
   else if (/^FEHLER|Kernel panic|error:|Oops|BUG:/.test(t)) d.className = "bad";
   else if (/^== OK/.test(t)) d.className = "ok";
@@ -155,33 +206,33 @@ async function refreshList(select) {
   sel.innerHTML = "";
   files.forEach(f => sel.add(new Option(f + ".c", f)));
   if (select && files.includes(select)) sel.value = select;
+  return files;
 }
 
 async function openFile(n) {
   const j = await api("/api/file?name=" + encodeURIComponent(n));
-  name = n; saved = j.code;
-  $("#code").value = j.code;
+  name = n; saved = j.code; diags = [];
+  ed.setValue(j.code);
+  ed.clearDiagnostics();
   $("#files").value = n;
   localStorage.setItem("klab_last", n);
+  renderBar();
 }
 
 async function saveCurrent() {
-  if (!name) return;
-  const code = $("#code").value;
+  clearTimeout(saveTimer);
+  if (!name || saving) return;
+  const code = ed.getValue();
   if (code === saved) return;
-  await api("/api/save", { name, code });
-  saved = code;
+  saving = true;
+  try { await api("/api/save", { name, code }); saved = code; }
+  finally { saving = false; renderBar(); }
 }
 
 $("#files").onchange = async e => {
   const target = e.target.value;
   try { await saveCurrent(); await openFile(target); tab("edit"); }
   catch (err) { setStatus(err.message, "bad"); e.target.value = name; }
-};
-
-$("#save").onclick = async () => {
-  try { await saveCurrent(); setStatus("gespeichert", "ok"); }
-  catch (err) { setStatus(err.message, "bad"); }
 };
 
 const TEMPLATE = n => `#include <linux/init.h>
@@ -205,15 +256,56 @@ module_exit(${n}_exit);
 MODULE_LICENSE("GPL");
 `;
 
+async function createModule(n) {
+  const existing = (await api("/api/files")).files;
+  if (!existing.includes(n)) await api("/api/save", { name: n, code: TEMPLATE(n) });
+  await refreshList(n); await openFile(n); tab("edit");
+}
+
 $("#new").onclick = async () => {
   const n = (prompt("Name des neuen Moduls (Buchstaben, Ziffern, _):") || "").trim();
   if (!n) return;
   if (!NAME_RE.test(n)) { alert("Ungültiger Name."); return; }
+  try { await saveCurrent(); await createModule(n); }
+  catch (err) { setStatus(err.message, "bad"); }
+};
+
+// ---------- Menü ----------
+const menu = $("#menuDlg");
+function showFs() { $("#fsVal").textContent = fontSize + " px"; }
+$("#menu").onclick = () => { showFs(); $("#wrapCb").checked = wrap; menu.showModal(); };
+$("#mClose").onclick = () => menu.close();
+menu.addEventListener("click", e => { if (e.target === menu) menu.close(); });   // Klick daneben schließt
+$("#mSave").onclick = async () => {
+  menu.close();
+  try { await saveCurrent(); setStatus("gespeichert", "ok"); } catch (err) { setStatus(err.message, "bad"); }
+};
+$("#mFind").onclick = () => { menu.close(); tab("edit"); setTimeout(() => ed.find(), 50); };
+function setFs(v) {
+  fontSize = Math.min(24, Math.max(11, v)); localStorage.setItem("klab_fs", fontSize);
+  ed.setFontSize(fontSize); showFs();
+}
+$("#fsDown").onclick = () => setFs(fontSize - 1);
+$("#fsUp").onclick = () => setFs(fontSize + 1);
+$("#wrapCb").onchange = e => { wrap = e.target.checked; localStorage.setItem("klab_wrap", wrap ? "1" : "0"); ed.setWrap(wrap); };
+$("#mRename").onclick = async () => {
+  menu.close();
+  if (!name) return;
+  const n = (prompt("Neuer Name für „" + name + "“:", name) || "").trim();
+  if (!n || n === name) return;
+  if (!NAME_RE.test(n)) { alert("Ungültiger Name."); return; }
+  try { await saveCurrent(); await api("/api/rename", { name, new: n }); await refreshList(n); await openFile(n); }
+  catch (err) { setStatus(err.message, "bad"); alert(err.message); }
+};
+$("#mDelete").onclick = async () => {
+  menu.close();
+  if (!name || !confirm("Modul „" + name + "“ wirklich löschen?")) return;
   try {
-    await saveCurrent();
-    const existing = (await api("/api/files")).files;
-    if (!existing.includes(n)) await api("/api/save", { name: n, code: TEMPLATE(n) });
-    await refreshList(n); await openFile(n); tab("edit");
+    await api("/api/delete", { name });
+    const files = await refreshList();
+    name = ""; saved = "";
+    if (files.length) { await refreshList(files[0]); await openFile(files[0]); }
+    else await createModule("hello");
   } catch (err) { setStatus(err.message, "bad"); }
 };
 
@@ -226,7 +318,9 @@ async function poll() {
   try {
     for (;;) {
       const j = await api("/api/job?since=" + since);
+      const before = diags.length;
       j.lines.forEach(addLine);
+      if (diags.length !== before) ed.setDiagnostics(diags);       // Fehler im Editor markieren
       since = j.next;
       if (!j.running) {
         setRunning(false);
@@ -244,9 +338,9 @@ $("#run").onclick = async () => {
   if (!name) return;
   setRunning(true);
   try {
-    $("#out").textContent = ""; since = 0;
-    await api("/api/run", { name, code: $("#code").value });
-    saved = $("#code").value;
+    $("#out").textContent = ""; since = 0; diags = []; ed.clearDiagnostics();
+    await api("/api/run", { name, code: ed.getValue() });
+    saved = ed.getValue(); renderBar();
     setStatus("läuft …", "run");
     tab("out");
     poll();
@@ -255,22 +349,27 @@ $("#run").onclick = async () => {
 
 $("#stop").onclick = () => api("/api/stop", {}).catch(e => setStatus(e.message, "bad"));
 
-// ---------- Sonderzeichen-Leiste ----------
-const KEYS = ["⇥", "{", "}", "(", ")", "[", "]", ";", "*", "&", "->", "\"", "<", ">", "=", "!", "_", "#", "\\n"];
-KEYS.forEach(k => {
+// ---------- Werkzeugleiste unter dem Editor ----------
+const TOOLS = [
+  ["⇥", () => ed.hasSelection() ? ed.indentMore() : ed.insert("\t"), "Einrücken / Tab"],
+  ["⇤", () => ed.indentLess(), "Ausrücken"],
+  ["↶", () => ed.undo(), "Rückgängig"],
+  ["↷", () => ed.redo(), "Wiederholen"],
+  ["//", () => ed.toggleComment(), "Kommentar umschalten"],
+  ["🔍", () => ed.find(), "Suchen"],
+  null,
+  ["{}", () => ed.insert("{}", 1)], ["()", () => ed.insert("()", 1)], ["[]", () => ed.insert("[]", 1)], ['""', () => ed.insert('""', 1)],
+  [";", () => ed.insert(";")], ["*", () => ed.insert("*")], ["&", () => ed.insert("&")], ["->", () => ed.insert("->")],
+  ["<", () => ed.insert("<")], [">", () => ed.insert(">")], ["=", () => ed.insert("=")], ["!", () => ed.insert("!")],
+  ["_", () => ed.insert("_")], ["#", () => ed.insert("#")], ["\\n", () => ed.insert("\\n")],
+];
+TOOLS.forEach(k => {
+  if (!k) { const s = document.createElement("span"); s.className = "sep"; $("#keys").appendChild(s); return; }
   const b = document.createElement("button");
-  b.textContent = k === "\\n" ? "\\n" : k;
-  b.type = "button";
-  b.addEventListener("pointerdown", e => e.preventDefault());   // Tastatur bleibt offen
-  b.addEventListener("click", () => {
-    const ta = $("#code"), s = k === "⇥" ? "\t" : k;
-    ta.setRangeText(s, ta.selectionStart, ta.selectionEnd, "end");
-    ta.focus();
-  });
+  b.textContent = k[0]; b.type = "button"; if (k[2]) { b.title = k[2]; b.setAttribute("aria-label", k[2]); }
+  b.addEventListener("pointerdown", e => e.preventDefault());   // Tastatur bleibt offen, Auswahl bleibt
+  b.addEventListener("click", k[1]);
   $("#keys").appendChild(b);
-});
-$("#code").addEventListener("keydown", e => {          // Tab-Taste (Hardware-Tastatur)
-  if (e.key === "Tab") { e.preventDefault(); e.target.setRangeText("\t", e.target.selectionStart, e.target.selectionEnd, "end"); }
 });
 
 // ---------- Start ----------
@@ -278,16 +377,18 @@ $("#code").addEventListener("keydown", e => {          // Tab-Taste (Hardware-Ta
   try {
     await api("/api/files");                              // löst ggf. Token-Abfrage aus
     const last = localStorage.getItem("klab_last");
-    await refreshList(last);
-    const first = $("#files").value;
-    if (first) await openFile(first);
+    const files = await refreshList(last);
+    if (files.length) await openFile($("#files").value); else await createModule("hello");
     const j = await api("/api/job?since=0");              // laufenden Job wieder anzeigen
     if (j.id) {
-      name = $("#files").value; j.lines.forEach(addLine); since = j.next;
+      j.lines.forEach(addLine); since = j.next;
+      if (diags.length) ed.setDiagnostics(diags);
       if (j.running) { setRunning(true); poll(); }
     }
   } catch (err) { setStatus(err.message, "bad"); }
 })();
+// Beim Verlassen/Verstecken der Seite sofort speichern (Handy-Browser beenden Tabs gern)
+document.addEventListener("visibilitychange", () => { if (document.hidden) saveCurrent().catch(() => {}); });
 </script>
 </body>
 </html>

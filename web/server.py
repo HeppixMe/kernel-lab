@@ -7,6 +7,9 @@ Läuft IM Container (siehe `make web`). Nur Python-Standardbibliothek.
   GET  /api/files        Liste der Module in src/
   GET  /api/file?name=X  Quelltext von src/X.c
   POST /api/save         {name, code}  -> speichert src/<name>.c
+  POST /api/rename       {name, new}   -> benennt src/<name>.c um
+  POST /api/delete       {name}        -> löscht src/<name>.c
+  GET  /vendor/editor.js der gebündelte Editor (CodeMirror, MIT-Lizenz)
   POST /api/run          {name, code}  -> speichert und startet run.sh
   POST /api/stop         bricht den laufenden Job ab
   GET  /api/job?since=N  Ausgabezeilen ab Zeile N + Status
@@ -14,6 +17,8 @@ Läuft IM Container (siehe `make web`). Nur Python-Standardbibliothek.
 Alle /api-Aufrufe brauchen den Header "X-Token" (Umgebungsvariable KLAB_TOKEN).
 Es läuft immer nur ein Job gleichzeitig.
 """
+import gzip
+import hashlib
 import hmac
 import json
 import os
@@ -30,6 +35,8 @@ from urllib.parse import parse_qs, urlparse
 LAB = Path(os.environ.get("KLAB_DIR", "/lab"))
 SRC = LAB / "src"
 INDEX = LAB / "web" / "index.html"
+STATIC = {"/vendor/editor.js": (LAB / "web" / "vendor" / "editor.js", "application/javascript; charset=utf-8")}
+_static_cache = {}          # Pfad -> (mtime, etag, roh, gzip)
 TOKEN = os.environ.get("KLAB_TOKEN", "")
 PORT = int(os.environ.get("KLAB_PORT", "8080"))
 TIMEOUT = int(os.environ.get("TIMEOUT", "120"))
@@ -120,6 +127,18 @@ def write_source(name, code):
     return None
 
 
+def load_static(url_path):
+    """Statische Datei samt ETag und gzip-Variante (im Speicher gecacht)."""
+    path, ctype = STATIC[url_path]
+    mtime = path.stat().st_mtime_ns
+    hit = _static_cache.get(url_path)
+    if not hit or hit[0] != mtime:
+        raw = path.read_bytes()
+        hit = (mtime, '"%s"' % hashlib.sha256(raw).hexdigest()[:20], raw, gzip.compress(raw, 6))
+        _static_cache[url_path] = hit
+    return hit, ctype
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "klab"
     protocol_version = "HTTP/1.1"
@@ -128,18 +147,20 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
 
-    def send(self, status, body, ctype="application/json; charset=utf-8"):
+    def send(self, status, body, ctype="application/json; charset=utf-8", extra=None):
         if not isinstance(body, bytes):
             body = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; script-src 'unsafe-inline'; "
-                         "style-src 'unsafe-inline'; connect-src 'self'")
+                         "default-src 'none'; script-src 'self' 'unsafe-inline'; "
+                         "style-src 'unsafe-inline'; img-src data:; connect-src 'self'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -163,6 +184,20 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path in ("/", "/index.html"):
             return self.send(200, INDEX.read_bytes(), "text/html; charset=utf-8")
+        if url.path in STATIC:
+            (mtime, etag, raw, gz), ctype = load_static(url.path)
+            hdr = {"ETag": etag, "Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                for k, v in hdr.items():
+                    self.send_header(k, v)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if "gzip" in self.headers.get("Accept-Encoding", ""):
+                hdr["Content-Encoding"] = "gzip"
+                return self.send(200, gz, ctype, hdr)
+            return self.send(200, raw, ctype, hdr)
         if not url.path.startswith("/api/"):
             return self.send(404, {"error": "nicht gefunden"})
         if not self.authed():
@@ -217,6 +252,24 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/save":
             err = write_source(data.get("name"), data.get("code"))
             return self.send(400 if err else 200, {"error": err} if err else {"ok": True})
+
+        if url.path == "/api/delete":
+            name = data.get("name")
+            if not isinstance(name, str) or not NAME_RE.match(name) or not (SRC / f"{name}.c").is_file():
+                return self.send(404, {"error": "Datei nicht gefunden"})
+            (SRC / f"{name}.c").unlink()
+            return self.send(200, {"ok": True})
+
+        if url.path == "/api/rename":
+            old, new = data.get("name"), data.get("new")
+            if not all(isinstance(x, str) and NAME_RE.match(x) for x in (old, new)):
+                return self.send(400, {"error": "Ungültiger Name."})
+            if not (SRC / f"{old}.c").is_file():
+                return self.send(404, {"error": "Datei nicht gefunden"})
+            if (SRC / f"{new}.c").exists():
+                return self.send(409, {"error": "Es gibt schon ein Modul mit diesem Namen."})
+            os.rename(SRC / f"{old}.c", SRC / f"{new}.c")
+            return self.send(200, {"ok": True})
 
         if url.path == "/api/run":
             with current_lock:

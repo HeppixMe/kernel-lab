@@ -1,0 +1,21 @@
+{
+  "name": "kernel-lab-editor",
+  "private": true,
+  "version": "1.0.0",
+  "description": "CodeMirror-6-Bündel für die kernel-lab Weboberfläche (Build: npm ci && npm run build)",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --format=iife --global-name=KEditor --target=es2019 --outfile=../vendor/editor.js"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-cpp": "6.0.3",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
+    "@lezer/highlight": "1.2.5",
+    "esbuild": "0.28.2"
+  }
+}

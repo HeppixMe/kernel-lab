@@ -11,6 +11,10 @@ code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/files")
 [ "$code" = 401 ] || { echo "FEHLER: /api/files ohne Token liefert $code statt 401"; exit 1; }
 echo "ok: ohne Token -> 401"
 
+size=$(curl -sf -H "Accept-Encoding: gzip" "$BASE/vendor/editor.js" | gunzip | wc -c)
+[ "$size" -gt 100000 ] || { echo "FEHLER: Editor-Bündel fehlt oder zu klein ($size Bytes)"; exit 1; }
+echo "ok: Editor-Bündel wird ausgeliefert ($size Bytes)"
+
 body=$(python3 -c 'import json,sys; print(json.dumps({"name":"hello","code":open("src/hello.c").read()}))')
 curl -sf -H "X-Token: $TOKEN" -d "$body" "$BASE/api/run" >/dev/null
 echo "ok: Job gestartet"

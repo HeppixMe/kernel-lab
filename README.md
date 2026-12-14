@@ -41,10 +41,27 @@ make web
 Im Terminal erscheint eine Adresse wie `http://192.168.1.50:8080/#token=…`. Öffne sie im Browser
 deines Handys (gleiches WLAN). Der Token wird gespeichert, danach reicht `http://<pi-ip>:8080/`.
 
-- **Datei-Auswahl oben**: Modul wählen. **＋** legt ein neues Modul an, **💾** speichert.
-- **Editor / Ausgabe**: Reiter zum Umschalten. Die Leiste unter dem Editor liefert `{ } ( ) ; * -> …` und Tab.
-- **▶ Ausführen** speichert, baut und startet die VM; die Ausgabe erscheint live. **■ Stopp** bricht ab.
-- Grün hervorgehoben sind die Zeilen deines Moduls.
+- **Datei-Auswahl oben**: Modul wählen. **＋** legt ein neues Modul an, **⋯** öffnet das Menü
+  (Speichern, Suchen/Ersetzen, Schriftgröße, Zeilenumbruch, Umbenennen, Löschen).
+- **Editor / Ausgabe**: Reiter zum Umschalten. **▶ Ausführen** speichert, baut und startet die VM; die Ausgabe
+  erscheint live. **■ Stopp** bricht ab.
+- **Compiler-Fehler** werden im Editor rot unterlegt (Punkt am Rand, Wellenlinie, Text beim Antippen);
+  ein Tipp auf die Fehlerzeile in der Ausgabe springt an die Stelle im Code.
+- Grün hervorgehoben sind die Zeilen deines Moduls in der Ausgabe.
+
+### Der Editor
+
+Der Editor (CodeMirror 6, Optik wie VS Code „Dark+“) kann:
+
+- Syntaxfarben für C, Zeilennummern, aktuelle Zeile hervorgehoben, Klammer-Paare, Code einklappen (Pfeil am Rand)
+- **Autovervollständigung** mit Kernel-Funktionen und Snippets (`pr_info`, `kmalloc`, `mutex_lock`, `fops` …),
+  `#include <linux/…>`-Vorschläge und Wörtern aus deinem Code; `modul` fügt ein komplettes Modul-Gerüst ein
+- Klammern/Anführungszeichen automatisch schließen, automatisch einrücken (Tabs wie im Kernel-Stil)
+- Suchen und Ersetzen (🔍), Rückgängig/Wiederholen (↶ ↷), Kommentar umschalten (`//`), Ein-/Ausrücken (⇥ ⇤)
+- Mehrfachauswahl, Zeilen verschieben usw. mit Tastatur (Desktop): `Strg+Enter` = Ausführen, `Strg+S` = Speichern,
+  `Strg+F` = Suchen, `Strg+/` = Kommentar, `Strg+Leertaste` = Vorschläge
+- **Autosave**: 2 Sekunden nach der letzten Eingabe und beim Verlassen der Seite wird gespeichert
+  (in der Statusleiste unten siehst du „✓ gespeichert“). Schriftgröße und Umbruch werden gemerkt.
 
 Änderungen am Code brauchen **kein** neues Image – die Dateien aus `src/` und `web/` werden nur eingehängt.
 Gespeicherte Module liegen als normale Dateien in `src/` (also auch per `git` versionierbar).
@@ -81,6 +98,17 @@ Die Vorlage, die **＋** erzeugt, ist ein guter Startpunkt – oder schau in `sr
 - Keine Isolation ist absolut: Sie schützt vor Fehlern im eigenen Modul, nicht vor gezielten Angriffen auf QEMU.
   Führe daher nur Code aus, dem du vertraust.
 
+## Editor selbst ändern (optional)
+
+`web/vendor/editor.js` ist fertig gebaut im Repo, du brauchst Node.js nur, wenn du am Editor selbst arbeitest
+(`web/editor/src/main.js`: Farben, Autovervollständigung, Funktionen):
+
+```bash
+cd web/editor
+npm ci
+npm run build      # schreibt ../vendor/editor.js
+```
+
 ## Tests / CI
 
 Der Workflow `.github/workflows/test.yml` läuft bei jedem Push auf einem arm64-Runner: Er baut das Image,
@@ -93,7 +121,9 @@ und testet die Weboberfläche per API (`tests/web_smoke.sh`).
 |---|---|
 | `Dockerfile` | Werkzeugkasten: Compiler, Kernel + Header, QEMU, Python |
 | `run.sh` | im Container: Modul bauen → initramfs → VM starten → Ergebnis prüfen |
-| `web/server.py`, `web/index.html` | Weboberfläche (nur Python-Standardbibliothek, kein Build-Schritt) |
+| `web/server.py`, `web/index.html` | Weboberfläche (Server nur Python-Standardbibliothek) |
+| `web/vendor/editor.js` | fertig gebündelter Editor (CodeMirror), Lizenzen in `web/vendor/THIRD-PARTY.txt` |
+| `web/editor/` | Quelltext des Editor-Bündels (nur nötig, wenn du den Editor ändern willst) |
 | `src/hello.c` | Hello-World-Modul |
 | `Makefile` | `make build`, `make run`, `make web` |
 | `tests/web_smoke.sh` | API-Rauchtest für CI |
