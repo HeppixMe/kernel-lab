@@ -1,0 +1,16 @@
+# Build-Artefakte von Kernelmodulen (falls jemand mal lokal baut)
+*.ko
+*.o
+*.mod
+*.mod.c
+*.cmd
+.*.cmd
+.tmp_versions/
+Module.symvers
+modules.order
+
+# Zugangs-Token der Weboberfläche (geheim!)
+.klab-token
+
+# Logs
+*.log
